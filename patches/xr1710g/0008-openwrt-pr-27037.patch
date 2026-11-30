@@ -1,0 +1,21 @@
+diff --git a/target/linux/airoha/dts/an7581-gemtek-common.dtsi b/target/linux/airoha/dts/an7581-gemtek-common.dtsi
+index 8455642ffbebb4..b2af6ea845deab 100644
+--- a/target/linux/airoha/dts/an7581-gemtek-common.dtsi
++++ b/target/linux/airoha/dts/an7581-gemtek-common.dtsi
+@@ -188,6 +188,16 @@
+ 	hwmon@2e {
+ 		compatible = "nuvoton,nct7802";
+ 		reg = <0x2e>;
++
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		channel@2 {
++			reg = <2>;
++			sensor-type = "temperature";
++			temperature-mode = "thermal-diode";
++			status = "disabled";
++		};
+ 	};
+ };
+ 
