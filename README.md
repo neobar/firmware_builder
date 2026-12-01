@@ -86,9 +86,3 @@ XR1710G 应用以下补丁。每周上游更新任务会在确认所选源码已
 补丁在 `FLOW_BLOCK_UNBIND` 时、解绑驱动回调前执行设备流清理、第二次 GC 与 offload flush。
 代码与原邮件一致，仅调整补丁上下文行号以适配 Linux 6.18.60，放入 `generic/pending-6.18`，由正常内核补丁流程应用。
 编译后还会检查实际内核源码中该代码位于驱动解绑之前。
-
-## 验证范围
-
-交付前已验证 workflow 的 actionlint 检查、Python 语法、XR1710G 补丁在固定 OpenWrt 提交上的应用、
-修复补丁与两套源码已有相关 generic 补丁叠加后的应用、LuCI 无线依赖移除。
-完整 Linux 交叉编译、最终 Kconfig/manifest 检查由首次 Actions 运行完成；静态检查不代表固件已通过实机测试。
