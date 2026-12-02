@@ -83,6 +83,9 @@ BPi-R4 Pro 8X 和 ZBT Z8803BE 使用 MT7988 的 Cortex-A73 核心，应用
 `CONFIG_ARM64_ERRATUM_858921` 和 `CONFIG_ARM_ARCH_TIMER_OOL_WORKAROUND`，
 规避 A73 计数器回绕时可能读到偏大值导致的极低概率系统挂死。
 
+另应用 [OpenWrt PR #26937](https://github.com/openwrt/openwrt/pull/26937)
+为每个 MT7988 PCIe host 描述 PEXTP 时钟，避免 PEXTP mux 未被启用导致的 PCIe link down。
+
 ### XR1710G
 
 XR1710G 应用以下补丁。每周上游更新任务会在确认所选源码已包含相应修复后移除本地副本。
