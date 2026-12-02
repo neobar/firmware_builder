@@ -1,0 +1,14 @@
+diff --git a/target/linux/mediatek/filogic/base-files/etc/board.d/02_network b/target/linux/mediatek/filogic/base-files/etc/board.d/02_network
+index 57b279e..9f20e79 100644
+--- a/target/linux/mediatek/filogic/base-files/etc/board.d/02_network
++++ b/target/linux/mediatek/filogic/base-files/etc/board.d/02_network
+@@ -23,8 +23,7 @@ mediatek_setup_interfaces()
+ 		ucidef_set_interfaces_lan_wan "lan1 lan2 lan3" eth1
+ 		;;
+ 	zbtlink,zbt-z8803be)
+-		ucidef_set_interfaces_lan_wan "lan0 lan1 lan2" eth1
+-		ucidef_set_interface "wan_sfp" device "eth2" protocol "none"
++		ucidef_set_interfaces_lan_wan "lan0 lan1 lan2 eth2" eth1
+ 		;;
+ 	acelink,ew-7886cax|\
+ 	tplink,eap683-lr)

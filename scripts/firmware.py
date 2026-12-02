@@ -69,10 +69,10 @@ def prepare(device):
         for patch in sorted((ROOT / 'patches/immortalwrt').glob('*.patch')):
             run('git', 'apply', '--check', str(patch))
             run('git', 'apply', str(patch))
-    if device == 'gemtek-xr1710g':
-        for patch in sorted((ROOT / 'patches/xr1710g').glob('*.patch')):
-            run('git', 'apply', '--check', str(patch))
-            run('git', 'apply', str(patch))
+    patch_dir = 'xr1710g' if device == 'gemtek-xr1710g' else device
+    for patch in sorted((ROOT / 'patches' / patch_dir).glob('*.patch')):
+        run('git', 'apply', '--check', str(patch))
+        run('git', 'apply', str(patch))
     target = DEVICES[device]['target']
     makefile = Path(f'target/linux/{target}/Makefile').read_text()
     assert re.search(r'KERNEL_PATCHVER\s*:?=\s*6\.18\b', makefile), 'Revalidate patch for changed kernel'
