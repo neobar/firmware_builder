@@ -66,6 +66,16 @@ Feeds 按源码中的 `feeds.conf.default` 更新，实际 feed 提交记录在 
 因此源码固定，但不同日期的 feeds 可能不同；本配置不承诺二进制可复现。
 升级源码提交时须重新检查设备 Profile、内核版本和补丁兼容性。
 
+### ZBT Z8803BE
+
+[默认 LAN 补丁](patches/zbt-z8803be/0001-zbt-z8803be-add-sfp-to-default-lan.patch)
+将 10G SFP+ 端口 `eth2` 加入 `br-lan`，默认 LAN 端口为 `lan0 lan1 lan2 eth2`，
+WAN 使用 `eth1`。固件生成默认网络配置时省略独立的 `wan_sfp` 接口。
+
+保留配置升级时，旧的 `/etc/config/network` 会继续生效。若要切换到上述端口分配，
+请在 LuCI 的「网络 → 接口」中删除仍绑定 `eth2` 的旧 `wan_sfp` 接口，
+再在「设备」页编辑 `br-lan`，将 `eth2` 加入桥接端口并保存应用。
+
 ### XR1710G
 
 XR1710G 应用以下补丁。每周上游更新任务会在确认所选源码已包含相应修复后移除本地副本。
