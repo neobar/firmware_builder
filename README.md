@@ -76,6 +76,13 @@ WAN 使用 `eth1`。固件生成默认网络配置时省略独立的 `wan_sfp` �
 请在 LuCI 的「网络 → 接口」中删除仍绑定 `eth2` 的旧 `wan_sfp` 接口，
 再在「设备」页编辑 `br-lan`，将 `eth2` 加入桥接端口并保存应用。
 
+### MT7988 Cortex-A73
+
+BPi-R4 Pro 8X 和 ZBT Z8803BE 使用 MT7988 的 Cortex-A73 核心，应用
+[OpenWrt PR #27102](https://github.com/openwrt/openwrt/pull/27102) 的
+`CONFIG_ARM64_ERRATUM_858921` 和 `CONFIG_ARM_ARCH_TIMER_OOL_WORKAROUND`，
+规避 A73 计数器回绕时可能读到偏大值导致的极低概率系统挂死。
+
 ### XR1710G
 
 XR1710G 应用以下补丁。每周上游更新任务会在确认所选源码已包含相应修复后移除本地副本。
