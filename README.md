@@ -95,6 +95,7 @@ XR1710G 应用以下补丁。每周上游更新任务会在确认所选源码已
 - [OpenWrt PR #27037](https://github.com/openwrt/openwrt/pull/27037) 禁用 NCT7802 未接线的 RTD2 温度输入，避免 `temp2` 误报约 127°C。
 - [OpenWrt PR #26812](https://github.com/openwrt/openwrt/pull/26812) 修正 Airoha NPU mailbox 通知顺序，并在 WLAN 初始化命令失败时重试，避免重启后 Wi-Fi 偶发无法启动。
 - [OpenWrt PR #27056](https://github.com/openwrt/openwrt/pull/27056) 处理 NAND 坏块导致的 Gemtek factory DSD/EEPROM 偏移，重建无效的 factory 卷。
+- [OpenWrt PR #27182](https://github.com/openwrt/openwrt/pull/27182) 把 AN7581 的 PCIe2 和两个 USB PHY 接到 SCU Serdes PHY provider；USB PHY 改用上游驱动后，旧接法会让 PCIe2 探测失败。
 
 ### 长时间 UDP / 硬件卸载修复
 
