@@ -57,9 +57,15 @@ RE-CS-08 默认列表中的虚拟包 `nftables` 由 firewall4 需要的 `nftable
 
 ## 源码与补丁
 
-两个 ImmortalWrt 仓库的构建均在源码准备阶段应用 `patches/immortalwrt/` 的修复：
-libffi 3.8.0 的开发文件安装规则与同版本 OpenWrt 一致，不再从旧 target 子目录复制
-内部头文件 `fficonfig.h`；保留正常安装的 `ffi.h`、`ffitarget.h` 和库文件。
+源码准备阶段按仓库族应用公共补丁：`openwrt/openwrt` 用 `patches/openwrt/`，
+两个 ImmortalWrt 仓库用 `patches/immortalwrt/`。
+
+- libffi 3.8.0 的开发文件安装规则与同版本 OpenWrt 一致，不再从旧 target 子目录复制
+  内部头文件 `fficonfig.h`；保留正常安装的 `ffi.h`、`ffitarget.h` 和库文件。
+- busybox 1.38.0 回移 [OpenWrt PR #27191](https://github.com/openwrt/openwrt/pull/27191) 的安全修复：udhcpc 等待租约时收到长度字段
+  异常的 DHCP 包不再崩溃，并修正 option 119 解析、nslookup 与 awk 越界读取、tar 经
+  软链接逃出目标目录等问题（CVE-2026-88833、CVE-2026-108119）。两个 ImmortalWrt
+  仓库的副本把 `PKG_RELEASE` 从 6→7 调整为其发布号 5→6。
 
 源码提交固定在 `devices.json`，设备支持和内核补丁不会跟随分支静默漂移。
 Feeds 按源码中的 `feeds.conf.default` 更新，实际 feed 提交记录在 `source-versions.txt`。
@@ -95,6 +101,7 @@ XR1710G 应用以下补丁。每周上游更新任务会在确认所选源码已
 - [OpenWrt PR #27037](https://github.com/openwrt/openwrt/pull/27037) 禁用 NCT7802 未接线的 RTD2 温度输入，避免 `temp2` 误报约 127°C。
 - [OpenWrt PR #26812](https://github.com/openwrt/openwrt/pull/26812) 修正 Airoha NPU mailbox 通知顺序，并在 WLAN 初始化命令失败时重试，避免重启后 Wi-Fi 偶发无法启动。
 - [OpenWrt PR #27056](https://github.com/openwrt/openwrt/pull/27056) 处理 NAND 坏块导致的 Gemtek factory DSD/EEPROM 偏移，重建无效的 factory 卷。
+- [OpenWrt PR #26863](https://github.com/openwrt/openwrt/pull/26863) 为 EIP93 增加 `kmod-crypto-cbc` 依赖；EIP93 的小请求回退需要分配通用 `cbc(aes)`，缺该依赖时 AES-CBC 与 authenc IPsec 卸载不可用。
 
 ### 长时间 UDP / 硬件卸载修复
 

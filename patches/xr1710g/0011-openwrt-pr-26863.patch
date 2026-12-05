@@ -1,0 +1,22 @@
+From: OpenWrt PR #26863
+Subject: [PATCH] kernel: add CBC dependency to EIP93
+Source: https://github.com/openwrt/openwrt/pull/26863
+
+The EIP93 skcipher algorithms carry CRYPTO_ALG_NEED_FALLBACK and allocate the
+generic software implementation of the same name for short requests. Without
+CONFIG_CRYPTO_CBC the cbc(aes) fallback cannot be allocated, so AES-CBC and
+authenc(hmac(...), cbc(aes)) IPsec offload are unusable on AN7581 even though
+kmod-crypto-hw-eip93 is installed.
+
+diff --git a/package/kernel/linux/modules/crypto.mk b/package/kernel/linux/modules/crypto.mk
+index e50fdfbfd1362c..e8428464f736e6 100644
+--- a/package/kernel/linux/modules/crypto.mk
++++ b/package/kernel/linux/modules/crypto.mk
+@@ -554,6 +554,7 @@ define KernelPackage/crypto-hw-eip93
+   TITLE:=MTK EIP93 crypto module
+   DEPENDS:=@(TARGET_ramips_mt7621||TARGET_airoha) \
+ 	+kmod-crypto-authenc \
++	+kmod-crypto-cbc \
+ 	+kmod-crypto-des \
+ 	+kmod-crypto-md5 \
+ 	+kmod-crypto-sha1 \

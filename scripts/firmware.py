@@ -12,7 +12,11 @@ DEVICES = json.loads((ROOT / 'devices.json').read_text())
 REQUIRED = ('kmod-nft-tproxy', 'kmod-nft-socket', 'openssh-sftp-server',
             'kmod-nft-bridge', 'kmod-tun', 'luci')
 RE_CS_08_POLICY = json.loads((ROOT / 'configs/re-cs-08-packages.json').read_text())
-IMMORTALWRT_REPOSITORIES = {'immortalwrt/immortalwrt', 'VIKINGYFY/immortalwrt'}
+COMMON_PATCH_DIRS = {
+    'openwrt/openwrt': 'openwrt',
+    'immortalwrt/immortalwrt': 'immortalwrt',
+    'VIKINGYFY/immortalwrt': 'immortalwrt',
+}
 
 
 def run(*args):
@@ -64,15 +68,16 @@ def wireless(name):
         r'^mt79.*-wo-firmware$', name))
 
 
-def prepare(device):
-    if DEVICES[device]['repository'] in IMMORTALWRT_REPOSITORIES:
-        for patch in sorted((ROOT / 'patches/immortalwrt').glob('*.patch')):
-            run('git', 'apply', '--check', str(patch))
-            run('git', 'apply', str(patch))
-    patch_dir = 'xr1710g' if device == 'gemtek-xr1710g' else device
-    for patch in sorted((ROOT / 'patches' / patch_dir).glob('*.patch')):
+def apply_patches(directory):
+    for patch in sorted((ROOT / 'patches' / directory).glob('*.patch')):
         run('git', 'apply', '--check', str(patch))
         run('git', 'apply', str(patch))
+
+
+def prepare(device):
+    apply_patches(COMMON_PATCH_DIRS[DEVICES[device]['repository']])
+    patch_dir = 'xr1710g' if device == 'gemtek-xr1710g' else device
+    apply_patches(patch_dir)
     target = DEVICES[device]['target']
     makefile = Path(f'target/linux/{target}/Makefile').read_text()
     assert re.search(r'KERNEL_PATCHVER\s*:?=\s*6\.18\b', makefile), 'Revalidate patch for changed kernel'
