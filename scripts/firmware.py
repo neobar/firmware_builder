@@ -14,6 +14,7 @@ REQUIRED = ('kmod-nft-tproxy', 'kmod-nft-socket', 'openssh-sftp-server',
 RE_CS_08_POLICY = json.loads((ROOT / 'configs/re-cs-08-packages.json').read_text())
 COMMON_PATCH_DIRS = {
     'immortalwrt/immortalwrt': 'immortalwrt',
+    'VIKINGYFY/immortalwrt': 'immortalwrt',
 }
 
 

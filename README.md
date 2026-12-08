@@ -57,11 +57,13 @@ RE-CS-08 默认列表中的虚拟包 `nftables` 由 firewall4 需要的 `nftable
 
 ## 源码与补丁
 
-源码准备阶段按仓库应用公共补丁：`immortalwrt/immortalwrt` 用 `patches/immortalwrt/`；
-`openwrt/openwrt` 与 `VIKINGYFY/immortalwrt` 目前没有公共补丁。
+源码准备阶段按仓库应用公共补丁：两个 ImmortalWrt 仓库都用 `patches/immortalwrt/`；
+`openwrt/openwrt` 目前没有公共补丁。
 
-- libffi 3.8.0 的开发文件安装规则与同版本 OpenWrt 一致，不再从旧 target 子目录复制
-  内部头文件 `fficonfig.h`；保留正常安装的 `ffi.h`、`ffitarget.h` 和库文件。
+- 两个 ImmortalWrt 仓库的 libffi 3.8.0 开发文件安装规则与同版本 OpenWrt 一致，不再从
+  旧 target 子目录复制内部头文件 `fficonfig.h`；保留正常安装的 `ffi.h`、`ffitarget.h`
+  和库文件。该补丁必须对两个 fork 都应用，缺少时依赖 libffi 的组件在编译阶段找不到
+  私有头文件而失败。
 - busybox 的 udhcpc/nslookup/tar/awk 安全修复（CVE-2026-88833、CVE-2026-108119，
   [OpenWrt PR #27191](https://github.com/openwrt/openwrt/pull/27191)）已随上游与
   ImmortalWrt 的 busybox 1.38.0-r7 进入源码，不再打补丁。VIKINGYFY 仓库仍是 -r5，
