@@ -65,7 +65,7 @@
   },
   "jdcloud-re-cs-08": {
     "repository": "VIKINGYFY/immortalwrt",
-    "revision": "b516c96c4410dabd3949ed5bbc29535d61f94c0c",
+    "revision": "b947ebeb6e501bc6fce2a0e05407bc836b573bcf",
     "target": "qualcommbe",
     "subtarget": "ipq53xx",
     "profile": "jdcloud_re-cs-08",
