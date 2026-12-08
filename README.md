@@ -55,6 +55,14 @@ RE-CS-08 默认列表中的虚拟包 `nftables` 由 firewall4 需要的 `nftable
 以 `[openwrt]` 开头的提交只构建使用 `openwrt/openwrt` 的设备。
 固件产物包含 profile 对应镜像、可用的启动文件、manifest 和 sha256sums；不上传 packages 子目录。
 
+ZBT Z8803BE 是唯一内置 `bridger` 的设备，`bridger` 依赖 `bpf-headers`，进而需要
+BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测约 90 分钟），
+总耗时约为其他设备的两倍。workflow 用 `actions/cache` 缓存编译好的 LLVM 树到
+`source/llvm-bpf`：OpenWrt 通过 `llvm-bpf/.llvm-version` 自动识别该预编译树
+（`HAS_PREBUILT_LLVM_TOOLCHAIN`），命中后不再构建 LLVM。
+缓存键包含 `tools/llvm-bpf/Makefile` 的哈希，LLVM 版本或编译选项变化时自动失效；
+首次运行或缓存不可用时会回退到重新编译，并在成功后写入缓存。
+
 ## 源码与补丁
 
 源码准备阶段按仓库应用公共补丁：两个 ImmortalWrt 仓库都用 `patches/immortalwrt/`；

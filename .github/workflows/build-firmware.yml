@@ -111,6 +111,25 @@ jobs:
           cp builder/devices.json diagnostics/
           cp -a builder/configs diagnostics/
 
+      - name: Restore LLVM BPF toolchain
+        id: llvm
+        if: matrix.device == 'zbt-z8803be'
+        uses: actions/cache@v4
+        with:
+          # OpenWrt uses this tree instead of building LLVM when llvm-bpf/.llvm-version exists.
+          path: source/llvm-bpf
+          key: llvm-bpf-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('source/tools/llvm-bpf/Makefile') }}
+
+      - name: Check the restored LLVM BPF toolchain
+        if: matrix.device == 'zbt-z8803be' && steps.llvm.outputs.cache-hit == 'true'
+        run: |
+          if ! source/llvm-bpf/bin/clang --version >/dev/null 2>&1; then
+            echo "Cached LLVM is unusable, falling back to building it"
+            rm -rf source/llvm-bpf
+            exit 0
+          fi
+          source/llvm-bpf/bin/clang --version | head -2
+
       - name: Update feeds and apply patches
         working-directory: source
         run: |
@@ -148,6 +167,19 @@ jobs:
         run: |
           make -j"$(nproc)" 2>&1 | tee ../diagnostics/build.log || \
             make -j1 V=s 2>&1 | tee ../diagnostics/build-retry.log
+
+      - name: Stage the built LLVM BPF toolchain for caching
+        if: matrix.device == 'zbt-z8803be'
+        run: |
+          # Nothing to do when a usable cached tree was restored.
+          if [ -f source/llvm-bpf/.llvm-version ]; then exit 0; fi
+          built=$(ls -d source/staging_dir/host/llvm-bpf-*/ 2>/dev/null | head -1)
+          test -n "$built" || exit 0
+          test -f "$built/.llvm-version"
+          rm -rf source/llvm-bpf
+          mkdir -p source/llvm-bpf
+          cp -a "$built". source/llvm-bpf/
+          test -x source/llvm-bpf/bin/clang
 
       - name: Verify kernel fix and firmware packages
         id: verify
