@@ -13,9 +13,8 @@ REQUIRED = ('kmod-nft-tproxy', 'kmod-nft-socket', 'openssh-sftp-server',
             'kmod-nft-bridge', 'kmod-tun', 'luci')
 RE_CS_08_POLICY = json.loads((ROOT / 'configs/re-cs-08-packages.json').read_text())
 COMMON_PATCH_DIRS = {
-    'openwrt/openwrt': 'openwrt',
     'immortalwrt/immortalwrt': 'immortalwrt',
-    'VIKINGYFY/immortalwrt': 'immortalwrt',
+    'VIKINGYFY/immortalwrt': 'vikingyfy',
 }
 
 
@@ -75,7 +74,8 @@ def apply_patches(directory):
 
 
 def prepare(device):
-    apply_patches(COMMON_PATCH_DIRS[DEVICES[device]['repository']])
+    if common := COMMON_PATCH_DIRS.get(DEVICES[device]['repository']):
+        apply_patches(common)
     patch_dir = 'xr1710g' if device == 'gemtek-xr1710g' else device
     apply_patches(patch_dir)
     target = DEVICES[device]['target']

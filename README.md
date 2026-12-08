@@ -57,15 +57,16 @@ RE-CS-08 默认列表中的虚拟包 `nftables` 由 firewall4 需要的 `nftable
 
 ## 源码与补丁
 
-源码准备阶段按仓库族应用公共补丁：`openwrt/openwrt` 用 `patches/openwrt/`，
-两个 ImmortalWrt 仓库用 `patches/immortalwrt/`。
+源码准备阶段按仓库应用公共补丁：`immortalwrt/immortalwrt` 用 `patches/immortalwrt/`，
+`VIKINGYFY/immortalwrt` 用 `patches/vikingyfy/`，`openwrt/openwrt` 目前没有公共补丁。
 
 - libffi 3.8.0 的开发文件安装规则与同版本 OpenWrt 一致，不再从旧 target 子目录复制
   内部头文件 `fficonfig.h`；保留正常安装的 `ffi.h`、`ffitarget.h` 和库文件。
-- busybox 1.38.0 回移 [OpenWrt PR #27191](https://github.com/openwrt/openwrt/pull/27191) 的安全修复：udhcpc 等待租约时收到长度字段
-  异常的 DHCP 包不再崩溃，并修正 option 119 解析、nslookup 与 awk 越界读取、tar 经
-  软链接逃出目标目录等问题（CVE-2026-88833、CVE-2026-108119）。两个 ImmortalWrt
-  仓库的副本把 `PKG_RELEASE` 从 6→7 调整为其发布号 5→6。
+- VIKINGYFY 仓库回移 [OpenWrt PR #27191](https://github.com/openwrt/openwrt/pull/27191)
+  的 busybox 安全修复：udhcpc 等待租约时收到长度字段异常的 DHCP 包不再崩溃，并修正
+  option 119 解析、nslookup 与 awk 越界读取、tar 经软链接逃出目标目录等问题
+  （CVE-2026-88833、CVE-2026-108119）。该修复已在上游与 ImmortalWrt 的 busybox
+  1.38.0-r7 中，只有 VIKINGYFY 仍是 -r5，故仅对它保留副本，并把发布号改为 6。
 
 源码提交固定在 `devices.json`，设备支持和内核补丁不会跟随分支静默漂移。
 Feeds 按源码中的 `feeds.conf.default` 更新，实际 feed 提交记录在 `source-versions.txt`。

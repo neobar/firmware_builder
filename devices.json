@@ -1,7 +1,7 @@
 {
   "bpi-r4-pro-8x": {
     "repository": "openwrt/openwrt",
-    "revision": "e76bf17450cce9ce5cef69841834bf4dbe65840e",
+    "revision": "e5165852808ccb7f5f10d9d5a7f3eefcb0f353f6",
     "target": "mediatek",
     "subtarget": "filogic",
     "profile": "bananapi_bpi-r4-pro-8x",
@@ -9,7 +9,7 @@
   },
   "zbt-z8803be": {
     "repository": "openwrt/openwrt",
-    "revision": "e76bf17450cce9ce5cef69841834bf4dbe65840e",
+    "revision": "e5165852808ccb7f5f10d9d5a7f3eefcb0f353f6",
     "target": "mediatek",
     "subtarget": "filogic",
     "profile": "zbtlink_zbt-z8803be",
@@ -24,7 +24,7 @@
   },
   "gemtek-xr1710g": {
     "repository": "openwrt/openwrt",
-    "revision": "e76bf17450cce9ce5cef69841834bf4dbe65840e",
+    "revision": "e5165852808ccb7f5f10d9d5a7f3eefcb0f353f6",
     "target": "airoha",
     "subtarget": "an7581",
     "profile": "gemtek_xr1710g-ubi",
@@ -38,7 +38,7 @@
   },
   "cudy-tr3000": {
     "repository": "openwrt/openwrt",
-    "revision": "e76bf17450cce9ce5cef69841834bf4dbe65840e",
+    "revision": "e5165852808ccb7f5f10d9d5a7f3eefcb0f353f6",
     "target": "mediatek",
     "subtarget": "filogic",
     "profile": "cudy_tr3000-v1-ubootmod",
@@ -52,7 +52,7 @@
   },
   "ariaboard-photonicat": {
     "repository": "immortalwrt/immortalwrt",
-    "revision": "73bc086a62f951d96e5d7404f04c4d73e141cad2",
+    "revision": "15ea57669e8fe9cbb6d4df898b392bd620b67b08",
     "target": "rockchip",
     "subtarget": "armv8",
     "profile": "ariaboard_photonicat",
@@ -65,7 +65,7 @@
   },
   "jdcloud-re-cs-08": {
     "repository": "VIKINGYFY/immortalwrt",
-    "revision": "b947ebeb6e501bc6fce2a0e05407bc836b573bcf",
+    "revision": "b516c96c4410dabd3949ed5bbc29535d61f94c0c",
     "target": "qualcommbe",
     "subtarget": "ipq53xx",
     "profile": "jdcloud_re-cs-08",
