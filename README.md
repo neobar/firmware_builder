@@ -78,10 +78,6 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
   WireGuard）无法自愈。补丁在重绑时作废旧槽，并在 teardown 清理桶内所有同五元组的
   已绑定槽。新增 pending 补丁 `736-07`，并同步调整 `797-01`、`797-02`、`967-43`、
   `967-44`、`967-53`。只影响 MT798x 的 PPE，其他 target 不受影响。
-- busybox 的 udhcpc/nslookup/tar/awk 安全修复（CVE-2026-88833、CVE-2026-108119，
-  [OpenWrt PR #27191](https://github.com/openwrt/openwrt/pull/27191)）已随上游与
-  ImmortalWrt 的 busybox 1.38.0-r7 进入源码，不再打补丁。VIKINGYFY 仓库仍是 -r5，
-  等其自行同步后即可获得，本项目不再单独回移。
 
 源码提交固定在 `devices.json`，设备支持和内核补丁不会跟随分支静默漂移。
 Feeds 按源码中的 `feeds.conf.default` 更新，实际 feed 提交记录在 `source-versions.txt`。
