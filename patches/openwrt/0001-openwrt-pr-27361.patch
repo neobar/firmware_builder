@@ -1,0 +1,284 @@
+From: OpenWrt PR #27361
+Subject: [PATCH] kernel: mediatek: invalidate untracked PPE bindings
+Source: https://github.com/openwrt/openwrt/pull/27361
+
+__mtk_ppe_check_skb() can rebind an entry at another slot of its bucket while
+the slot the entry records is still bound with the same tuple. The old slot
+then keeps forwarding that direction in hardware with nothing recording it,
+so at teardown only the recorded slot is invalidated and the flow's other
+direction is dropped without a conntrack entry. A long-lived UDP flow such as
+a WireGuard tunnel keeps the stale binding from aging out on its own.
+
+Invalidate the slot an entry leaves when it is rebound elsewhere, and at
+teardown invalidate every slot of the bucket still bound with its tuple.
+
+diff --git a/target/linux/generic/pending-6.18/736-07-net-ethernet-mtk_eth_soc-invalidate-untracked-PPE-bi.patch b/target/linux/generic/pending-6.18/736-07-net-ethernet-mtk_eth_soc-invalidate-untracked-PPE-bi.patch
+new file mode 100644
+index 00000000000000..ad1e3d4e6c27d1
+--- /dev/null
++++ b/target/linux/generic/pending-6.18/736-07-net-ethernet-mtk_eth_soc-invalidate-untracked-PPE-bi.patch
+@@ -0,0 +1,114 @@
++From d11f3840d42b07ced79802a43840d0620081afdd Mon Sep 17 00:00:00 2001
++From: Brien Oberstein <coderbri@gmail.com>
++Date: Fri, 4 Dec 2026 09:43:47 -0500
++Subject: [PATCH] net: ethernet: mtk_eth_soc: invalidate untracked PPE bindings
++
++The driver records one hardware slot per flow entry and invalidates only
++that slot when the flow is destroyed. A slot it has bound and then stops
++recording stays bound: __mtk_ppe_check_skb() rebinds an entry at a new
++slot of its bucket by overwriting entry->hash, leaving the old slot
++bound, and any other path that loses an entry's slot does the same.
++
++Such a slot goes on forwarding its direction of the flow in hardware
++after the flow is torn down and its conntrack entry is gone, so the
++flow's other direction, reaching the stack, finds no conntrack entry and
++is rejected. A long-lived UDP flow such as WireGuard never recovers on
++its own: its own packets keep the stale binding from aging out.
++
++Invalidate the slot an entry leaves when it is rebound elsewhere, and
++when a flow is destroyed, also invalidate every slot of its bucket bound
++with its tuple that no other entry records. Both check that the slot is
++still bound with the flow's tuple first, so a slot reused by another
++flow is left alone. Invalidating an unrecorded binding is safe in any
++case: the flow's packets reach the stack and the flow is bound again.
++
++Link: https://github.com/openwrt/openwrt/pull/26107#issuecomment-7550912590
++Signed-off-by: Brien Oberstein <coderbri@gmail.com>
++---
++--- a/drivers/net/ethernet/mediatek/mtk_ppe.c
+++++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
++@@ -514,6 +514,61 @@ mtk_flow_entry_match(struct mtk_eth *eth
++ 	return !memcmp(&entry->data.data, &data->data, len - 4);
++ }
++ 
+++/* Invalidate the binding at @hash if it is still @entry's: bound, with @entry's
+++ * tuple. A slot the driver no longer records goes on forwarding the flow in
+++ * hardware after the flow is gone, with no conntrack entry behind it.
+++ */
+++static void
+++mtk_foe_entry_unbind_stale(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
+++			   u32 hash)
+++{
+++	struct mtk_foe_entry *hwe = mtk_foe_get_entry(ppe, hash);
+++	int len = mtk_flow_entry_match_len(ppe->eth, &entry->data);
+++	struct mtk_foe_entry foe = {};
+++
+++	memcpy(&foe, hwe, len);
+++	if (FIELD_GET(MTK_FOE_IB1_STATE, foe.ib1) != MTK_FOE_STATE_BIND ||
+++	    !mtk_flow_entry_match(ppe->eth, entry, &foe, len))
+++		return;
+++
+++	hwe->ib1 &= ~MTK_FOE_IB1_STATE;
+++	hwe->ib1 |= FIELD_PREP(MTK_FOE_IB1_STATE, MTK_FOE_STATE_INVALID);
+++	dma_wmb();
+++	mtk_ppe_cache_clear(ppe);
+++}
+++
+++/* Invalidate every slot of @entry's bucket bound with @entry's tuple that no
+++ * other entry records, besides the slot @entry records itself.
+++ */
+++static void
+++mtk_foe_entry_unbind_untracked(struct mtk_ppe *ppe,
+++			       struct mtk_flow_entry *entry)
+++{
+++	const struct mtk_soc_data *soc = ppe->eth->soc;
+++	u32 first = mtk_ppe_hash_entry(ppe->eth, &entry->data);
+++	struct mtk_flow_entry *cur;
+++	struct hlist_head *head;
+++	bool tracked;
+++	u32 i;
+++
+++	if (first & (soc->hash_offset - 1))
+++		return;
+++
+++	head = &ppe->foe_flow[first / soc->hash_offset];
+++	for (i = first; i < first + soc->hash_offset; i++) {
+++		if (i == entry->hash)
+++			continue;
+++
+++		tracked = false;
+++		hlist_for_each_entry(cur, head, list)
+++			if (cur != entry && cur->hash == i)
+++				tracked = true;
+++
+++		if (!tracked)
+++			mtk_foe_entry_unbind_stale(ppe, entry, i);
+++	}
+++}
+++
++ static void
++ __mtk_foe_entry_clear(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
++ 		      bool set_state)
++@@ -697,6 +752,8 @@ __mtk_foe_entry_commit(struct mtk_ppe *p
++ void mtk_foe_entry_clear(struct mtk_ppe *ppe, struct mtk_flow_entry *entry)
++ {
++ 	spin_lock_bh(&ppe_lock);
+++	if (entry->type == MTK_FLOW_TYPE_L4)
+++		mtk_foe_entry_unbind_untracked(ppe, entry);
++ 	__mtk_foe_entry_clear(ppe, entry, true);
++ 	hlist_del_init(&entry->list);
++ 	spin_unlock_bh(&ppe_lock);
++@@ -810,6 +867,13 @@ void __mtk_ppe_check_skb(struct mtk_ppe
++ 			continue;
++ 		}
++ 
+++		/* rebound at another slot: the one it leaves would otherwise
+++		 * stay bound with nothing recording it
+++		 */
+++		if (entry->type == MTK_FLOW_TYPE_L4 &&
+++		    entry->hash != 0xffff && entry->hash != hash)
+++			mtk_foe_entry_unbind_stale(ppe, entry, entry->hash);
+++
++ 		entry->hash = hash;
++ 		__mtk_foe_entry_commit(ppe, &entry->data, hash);
++ 		found = true;
+diff --git a/target/linux/generic/pending-6.18/797-01-net-ethernet-mtk_eth_soc-query-the-wireless-driver-f.patch b/target/linux/generic/pending-6.18/797-01-net-ethernet-mtk_eth_soc-query-the-wireless-driver-f.patch
+index d5ec27126dc6b9..2b7b46f97c6809 100644
+--- a/target/linux/generic/pending-6.18/797-01-net-ethernet-mtk_eth_soc-query-the-wireless-driver-f.patch
++++ b/target/linux/generic/pending-6.18/797-01-net-ethernet-mtk_eth_soc-query-the-wireless-driver-f.patch
+@@ -262,7 +262,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  int mtk_foe_entry_set_queue(struct mtk_eth *eth, struct mtk_foe_entry *entry,
+  			    unsigned int queue)
+  {
+-@@ -522,6 +702,22 @@ mtk_flow_entry_match(struct mtk_eth *eth
++@@ -577,6 +757,22 @@ mtk_foe_entry_unbind_untracked(struct mt
+  }
+  
+  static void
+@@ -285,7 +285,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  __mtk_foe_entry_clear(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
+  		      bool set_state)
+  {
+-@@ -536,14 +732,8 @@ __mtk_foe_entry_clear(struct mtk_ppe *pp
++@@ -591,14 +787,8 @@ __mtk_foe_entry_clear(struct mtk_ppe *pp
+  		return;
+  	}
+  
+@@ -302,7 +302,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  	entry->hash = 0xffff;
+  
+  	if (entry->type != MTK_FLOW_TYPE_L2_SUBFLOW)
+-@@ -554,6 +744,66 @@ __mtk_foe_entry_clear(struct mtk_ppe *pp
++@@ -609,6 +799,66 @@ __mtk_foe_entry_clear(struct mtk_ppe *pp
+  	kfree(entry);
+  }
+  
+@@ -369,7 +369,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  static int __mtk_foe_entry_idle_time(struct mtk_ppe *ppe, u32 ib1)
+  {
+  	u32 ib1_ts_mask = mtk_get_ib1_ts_mask(ppe->eth);
+-@@ -748,7 +998,7 @@ int mtk_foe_entry_commit(struct mtk_ppe
++@@ -805,7 +1055,7 @@ int mtk_foe_entry_commit(struct mtk_ppe
+  
+  static void
+  mtk_foe_entry_commit_subflow(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
+@@ -378,7 +378,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  {
+  	const struct mtk_soc_data *soc = ppe->eth->soc;
+  	struct mtk_flow_entry *flow_info;
+-@@ -763,9 +1013,12 @@ mtk_foe_entry_commit_subflow(struct mtk_
++@@ -820,9 +1070,12 @@ mtk_foe_entry_commit_subflow(struct mtk_
+  
+  	flow_info->type = MTK_FLOW_TYPE_L2_SUBFLOW;
+  	flow_info->hash = hash;
+@@ -394,7 +394,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  
+  	hwe = mtk_foe_get_entry(ppe, hash);
+  	memcpy(&flow_info->data, hwe, soc->foe_entry_size);
+-@@ -784,10 +1037,20 @@ mtk_foe_entry_commit_subflow(struct mtk_
++@@ -841,10 +1094,20 @@ mtk_foe_entry_commit_subflow(struct mtk_
+  
+  	*mtk_foe_entry_ib2(ppe->eth, &flow_info->data) = entry->data.bridge.ib2;
+  
+@@ -416,7 +416,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  {
+  	const struct mtk_soc_data *soc = ppe->eth->soc;
+  	struct hlist_head *head = &ppe->foe_flow[hash / soc->hash_offset];
+-@@ -799,6 +1062,7 @@ void __mtk_ppe_check_skb(struct mtk_ppe
++@@ -856,6 +1119,7 @@ void __mtk_ppe_check_skb(struct mtk_ppe
+  	struct ethhdr *eh;
+  	bool found = false;
+  	int entry_len;
+@@ -424,7 +424,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  	u8 *tag;
+  
+  	spin_lock_bh(&ppe_lock);
+-@@ -809,6 +1073,8 @@ void __mtk_ppe_check_skb(struct mtk_ppe
++@@ -866,6 +1130,8 @@ void __mtk_ppe_check_skb(struct mtk_ppe
+  	entry_len = mtk_flow_entry_match_len(ppe->eth, hwe);
+  	memcpy(&foe, hwe, entry_len);
+  
+@@ -433,9 +433,9 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  	hlist_for_each_entry_safe(entry, n, head, list) {
+  		if (found ||
+  		    !mtk_flow_entry_match(ppe->eth, entry, &foe, entry_len)) {
+-@@ -817,9 +1083,16 @@ void __mtk_ppe_check_skb(struct mtk_ppe
+- 			continue;
+- 		}
++@@ -881,9 +1147,16 @@ void __mtk_ppe_check_skb(struct mtk_ppe
++ 		    entry->hash != 0xffff && entry->hash != hash)
++ 			mtk_foe_entry_unbind_stale(ppe, entry, entry->hash);
+  
+ +		found = true;
+ +		if (!mtk_foe_entry_set_prio(ppe, entry, &entry->data, dscp)) {
+@@ -451,7 +451,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  	}
+  
+  	if (found)
+-@@ -856,7 +1129,8 @@ void __mtk_ppe_check_skb(struct mtk_ppe
++@@ -920,7 +1193,8 @@ void __mtk_ppe_check_skb(struct mtk_ppe
+  	if (!entry)
+  		goto out;
+  
+diff --git a/target/linux/generic/pending-6.18/797-02-net-ethernet-mtk_eth_soc-report-the-last-use-of-offl.patch b/target/linux/generic/pending-6.18/797-02-net-ethernet-mtk_eth_soc-report-the-last-use-of-offl.patch
+index d27e10ab452353..36e3f5d4db0214 100644
+--- a/target/linux/generic/pending-6.18/797-02-net-ethernet-mtk_eth_soc-report-the-last-use-of-offl.patch
++++ b/target/linux/generic/pending-6.18/797-02-net-ethernet-mtk_eth_soc-report-the-last-use-of-offl.patch
+@@ -28,7 +28,7 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
+  void mtk_flow_offload_cleanup(struct mtk_eth *eth, struct list_head *list);
+ --- a/drivers/net/ethernet/mediatek/mtk_ppe.c
+ +++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
+-@@ -1136,6 +1136,52 @@ out:
++@@ -1200,6 +1200,52 @@ out:
+  	spin_unlock_bh(&ppe_lock);
+  }
+  
+diff --git a/target/linux/generic/pending-6.18/967-43-net-mediatek-ppe-match-yt922x-bridge-flows.patch b/target/linux/generic/pending-6.18/967-43-net-mediatek-ppe-match-yt922x-bridge-flows.patch
+index 40c2f039074a13..1cbed2e1bf1af1 100644
+--- a/target/linux/generic/pending-6.18/967-43-net-mediatek-ppe-match-yt922x-bridge-flows.patch
++++ b/target/linux/generic/pending-6.18/967-43-net-mediatek-ppe-match-yt922x-bridge-flows.patch
+@@ -22,7 +22,7 @@ Signed-off-by: Shi Jiayang <shi05275@163.com>
+ ---
+ --- a/drivers/net/ethernet/mediatek/mtk_ppe.c
+ +++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
+-@@ -1106,12 +1106,30 @@ void __mtk_ppe_check_skb(struct mtk_ppe
++@@ -1170,12 +1170,30 @@ void __mtk_ppe_check_skb(struct mtk_ppe
+  	switch (skb->protocol) {
+  #if IS_ENABLED(CONFIG_NET_DSA)
+  	case htons(ETH_P_XDSA):
+diff --git a/target/linux/generic/pending-6.18/967-44-net-mediatek-ppe-retire-expired-bridge-subflow.patch b/target/linux/generic/pending-6.18/967-44-net-mediatek-ppe-retire-expired-bridge-subflow.patch
+index d6c8dbd6b69cf2..d690db2351af9e 100644
+--- a/target/linux/generic/pending-6.18/967-44-net-mediatek-ppe-retire-expired-bridge-subflow.patch
++++ b/target/linux/generic/pending-6.18/967-44-net-mediatek-ppe-retire-expired-bridge-subflow.patch
+@@ -15,7 +15,7 @@ Signed-off-by: Shi Jiayang <shi05275@163.com>
+ ---
+ --- a/drivers/net/ethernet/mediatek/mtk_ppe.c
+ +++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
+-@@ -875,7 +875,7 @@ mtk_flow_entry_update_l2(struct mtk_ppe
++@@ -930,7 +930,7 @@ mtk_flow_entry_update_l2(struct mtk_ppe
+  		if (!mtk_flow_entry_update(ppe, cur, packets, bytes)) {
+  			entry->prev_packets += cur->prev_packets;
+  			entry->prev_bytes += cur->prev_bytes;
+diff --git a/target/linux/generic/pending-6.18/967-53-net-ethernet-mediatek-keep-yt922x-vlan-flows-in-software.patch b/target/linux/generic/pending-6.18/967-53-net-ethernet-mediatek-keep-yt922x-vlan-flows-in-software.patch
+index a9456d68b16688..135b0aec1b7761 100644
+--- a/target/linux/generic/pending-6.18/967-53-net-ethernet-mediatek-keep-yt922x-vlan-flows-in-software.patch
++++ b/target/linux/generic/pending-6.18/967-53-net-ethernet-mediatek-keep-yt922x-vlan-flows-in-software.patch
+@@ -14,7 +14,7 @@ Signed-off-by: Shi Jiayang <shi05275@163.com>
+ ---
+ --- a/drivers/net/ethernet/mediatek/mtk_ppe.c
+ +++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
+-@@ -1065,6 +1065,20 @@ void __mtk_ppe_check_skb(struct mtk_ppe
++@@ -1122,6 +1122,20 @@ void __mtk_ppe_check_skb(struct mtk_ppe
+  	int dscp;
+  	u8 *tag;
+  

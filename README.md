@@ -65,13 +65,19 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
 
 ## 源码与补丁
 
-源码准备阶段按仓库应用公共补丁：两个 ImmortalWrt 仓库都用 `patches/immortalwrt/`；
-`openwrt/openwrt` 目前没有公共补丁。
+源码准备阶段先按仓库应用公共补丁，再应用设备目录的补丁：
+`openwrt/openwrt` 用 `patches/openwrt/`，两个 ImmortalWrt 仓库都用 `patches/immortalwrt/`。
 
 - 两个 ImmortalWrt 仓库的 libffi 3.8.0 开发文件安装规则与同版本 OpenWrt 一致，不再从
   旧 target 子目录复制内部头文件 `fficonfig.h`；保留正常安装的 `ffi.h`、`ffitarget.h`
   和库文件。该补丁必须对两个 fork 都应用，缺少时依赖 libffi 的组件在编译阶段找不到
   私有头文件而失败。
+- OpenWrt 仓库回移 [OpenWrt PR #27361](https://github.com/openwrt/openwrt/pull/27361)：
+  `__mtk_ppe_check_skb()` 把条目重绑到同桶另一槽时，旧槽会继续在硬件转发而无人记录，
+  teardown 只清理 `entry->hash` 指向的槽，导致该方向流量被丢弃且长时间 UDP（如
+  WireGuard）无法自愈。补丁在重绑时作废旧槽，并在 teardown 清理桶内所有同五元组的
+  已绑定槽。新增 pending 补丁 `736-07`，并同步调整 `797-01`、`797-02`、`967-43`、
+  `967-44`、`967-53`。只影响 MT798x 的 PPE，其他 target 不受影响。
 - busybox 的 udhcpc/nslookup/tar/awk 安全修复（CVE-2026-88833、CVE-2026-108119，
   [OpenWrt PR #27191](https://github.com/openwrt/openwrt/pull/27191)）已随上游与
   ImmortalWrt 的 busybox 1.38.0-r7 进入源码，不再打补丁。VIKINGYFY 仓库仍是 -r5，
