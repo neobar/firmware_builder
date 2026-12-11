@@ -78,6 +78,25 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
   WireGuard）无法自愈。补丁在重绑时作废旧槽，并在 teardown 清理桶内所有同五元组的
   已绑定槽。新增 pending 补丁 `736-07`，并同步调整 `797-01`、`797-02`、`967-43`、
   `967-44`、`967-53`。只影响 MT798x 的 PPE，其他 target 不受影响。
+- AN7581 以太网 PCS 系列（[#27409](https://github.com/openwrt/openwrt/pull/27409)–
+  [#27413](https://github.com/openwrt/openwrt/pull/27413)，新增 `620`–`628`）：
+  修正 2 口控制器的 AN restart 互相干扰、2-lane TXPLL TCL 字段偏移、强制 10M 的
+  link-mode 常量与 `AN_FORCE_CL37` 寄存器组（`hsgmii_an` 资源同时扩到 `0x64`）、
+  RX PRCAL 改用 SDK 的 crossing search，并完整修好 in-band USXGMII 的速率自适应、
+  AN 完成门控与在线重协商，链路 up 后不再脉冲 TXPCS 复位。作者在 XR1710G 上验证了
+  USXGMII 2.5G/1G/10G。
+- [OpenWrt PR #27405](https://github.com/openwrt/openwrt/pull/27405)：MT7996 的 NPU
+  固件会清零 `0xe000` 字节的 `tx-bufid` 保留区，而 DTS 只保留 `0x6800`，启动时覆写
+  `npu_ba` 的前 `0x7800` 字节。把该区扩到 `0xe000` 并把 `npu_ba` 移到 `0x90c0e000`。
+- [OpenWrt PR #27406](https://github.com/openwrt/openwrt/pull/27406)：回移 EIP-93 的
+  `ebc(des-eip93)` 拼写修正（backport `934`），EIP93 已由 XR1710G 补丁启用。
+- [OpenWrt PR #27408](https://github.com/openwrt/openwrt/pull/27408)：RTL826x 改用
+  `RTL_PHYSR` 报告协商速率，修铜口降速与 `master_slave_state` 残留（pending `745`）。
+- [OpenWrt PR #27407](https://github.com/openwrt/openwrt/pull/27407)：没有
+  `fw_env.config` 时 `fw_loadenv` 静默退出，消掉启动期的误导性报错。
+- [OpenWrt PR #27404](https://github.com/openwrt/openwrt/pull/27404)：`AP_VLAN` 的
+  forward-path 查找改用 `sta_info_get()` 限定归属，避免把硬件卸载转发路径挂到别的
+  虚拟接口（mac80211 `611`）。
 
 源码提交固定在 `devices.json`，设备支持和内核补丁不会跟随分支静默漂移。
 Feeds 按源码中的 `feeds.conf.default` 更新，实际 feed 提交记录在 `source-versions.txt`。

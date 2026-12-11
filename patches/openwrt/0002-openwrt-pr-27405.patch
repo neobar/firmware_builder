@@ -1,0 +1,26 @@
+From: OpenWrt PR #27405
+Subject: [PATCH] airoha: fix AN7581 NPU WLAN tx-bufid reserved-memory overlap
+Source: https://github.com/openwrt/openwrt/pull/27405
+
+The MT7996 NPU firmware clears 0xe000 bytes of the "tx-bufid" region, not 0x6800, and overwrites the first 0x7800 bytes of npu_ba.
+
+diff --git a/target/linux/airoha/dts/an7581-npu-wlan.dtsi b/target/linux/airoha/dts/an7581-npu-wlan.dtsi
+index 19ee4254a9a5dc..0590039dbd0dcc 100644
+--- a/target/linux/airoha/dts/an7581-npu-wlan.dtsi
++++ b/target/linux/airoha/dts/an7581-npu-wlan.dtsi
+@@ -23,12 +23,12 @@
+ 
+ 	npu_txbufid: npu-txbufid@90c00000 {
+ 		no-map;
+-		reg = <0x0 0x90c00000 0x0 0x6800>;
++		reg = <0x0 0x90c00000 0x0 0xe000>;
+ 	};
+ 
+-	npu_ba: npu-ba@90c06800 {
++	npu_ba: npu-ba@90c0e000 {
+ 		no-map;
+-		reg = <0x0 0x90c06800 0x0 0x200000>;
++		reg = <0x0 0x90c0e000 0x0 0x200000>;
+ 	};
+ };
+ 

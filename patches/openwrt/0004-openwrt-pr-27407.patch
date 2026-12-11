@@ -1,0 +1,33 @@
+From: OpenWrt PR #27407
+Subject: [PATCH] uboot-envtools: exit quietly in fw_loadenv when config is absent
+Source: https://github.com/openwrt/openwrt/pull/27407
+
+Boards without a configured U-Boot environment no longer print a spurious "Cannot parse config file" error at boot.
+
+diff --git a/package/boot/uboot-tools/Makefile b/package/boot/uboot-tools/Makefile
+index bd1e6a973a6ba6..58464c4f72466e 100644
+--- a/package/boot/uboot-tools/Makefile
++++ b/package/boot/uboot-tools/Makefile
+@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
+ 
+ PKG_DISTNAME:=u-boot
+ PKG_VERSION:=2026.10
+-PKG_RELEASE:=6
++PKG_RELEASE:=7
+ 
+ PKG_SOURCE:=$(PKG_DISTNAME)-$(PKG_VERSION).tar.bz2
+ PKG_SOURCE_URL:= \
+diff --git a/package/boot/uboot-tools/uboot-envtools/files/fw_loadenv b/package/boot/uboot-tools/uboot-envtools/files/fw_loadenv
+index 9fe302ce892315..1c19d502feb675 100644
+--- a/package/boot/uboot-tools/uboot-envtools/files/fw_loadenv
++++ b/package/boot/uboot-tools/uboot-envtools/files/fw_loadenv
+@@ -11,6 +11,9 @@ if (fs.lsdir(path)) {
+ 	exit(0);
+ }
+ 
++if (!fs.lstat('/etc/fw_env.config') && fs.error() == 'No such file or directory')
++	exit(0);
++
+ let fp = fs.popen('fw_printenv');
+ let raw = fp.read('all');
+ fp.close();

@@ -1,0 +1,36 @@
+From: OpenWrt PR #27406
+Subject: [PATCH] kernel: generic: backport v7.1 EIP-93 ecb(des-eip93) typo fix
+Source: https://github.com/openwrt/openwrt/pull/27406
+
+Corrects the misspelled ebc(des-eip93) cra_driver_name in Linux 6.18.
+
+diff --git a/target/linux/generic/backport-6.18/934-v7.1-crypto-inside-secure-eip93-correct-ecb-des-eip93-typo.patch b/target/linux/generic/backport-6.18/934-v7.1-crypto-inside-secure-eip93-correct-ecb-des-eip93-typo.patch
+new file mode 100644
+index 00000000000000..0d808cb51bdb15
+--- /dev/null
++++ b/target/linux/generic/backport-6.18/934-v7.1-crypto-inside-secure-eip93-correct-ecb-des-eip93-typo.patch
+@@ -0,0 +1,24 @@
++From 9503ab5a1d0ef4cad2731d88699d7e6bb1a8a85d Mon Sep 17 00:00:00 2001
++From: Mieczyslaw Nalewaj <namiltd@yahoo.com>
++Date: Sat, 21 Mar 2026 10:59:37 +0100
++Subject: [PATCH] crypto: inside-secure/eip93 - correct ecb(des-eip93) typo
++
++Correct the typo in the name "ecb(des-eip93)".
++
++Signed-off-by: Mieczyslaw Nalewaj <namiltd@yahoo.com>
++Signed-off-by: Herbert Xu <herbert@gondor.apana.org.au>
++---
++ drivers/crypto/inside-secure/eip93/eip93-cipher.c | 2 +-
++ 1 file changed, 1 insertion(+), 1 deletion(-)
++
++--- a/drivers/crypto/inside-secure/eip93/eip93-cipher.c
+++++ b/drivers/crypto/inside-secure/eip93/eip93-cipher.c
++@@ -320,7 +320,7 @@ struct eip93_alg_template eip93_alg_ecb_
++ 		.ivsize	= 0,
++ 		.base = {
++ 			.cra_name = "ecb(des)",
++-			.cra_driver_name = "ebc(des-eip93)",
+++			.cra_driver_name = "ecb(des-eip93)",
++ 			.cra_priority = EIP93_CRA_PRIORITY,
++ 			.cra_flags = CRYPTO_ALG_ASYNC |
++ 					CRYPTO_ALG_KERN_DRIVER_ONLY,

@@ -1,0 +1,132 @@
+From: OpenWrt PR #27409
+Subject: [PATCH] airoha: pcs: drop shared interface in AN restart and fix 2L TXPLL TCL fields
+Source: https://github.com/openwrt/openwrt/pull/27409
+
+Removes controller-wide interface tracking from an_restart and fixes the 2-lane TXPLL TCL LPF/AMP field offsets.
+
+diff --git a/target/linux/airoha/patches-6.18/620-net-pcs-airoha-drop-shared-interface-for-an-restart.patch b/target/linux/airoha/patches-6.18/620-net-pcs-airoha-drop-shared-interface-for-an-restart.patch
+new file mode 100644
+index 00000000000000..6f0363ed817fc8
+--- /dev/null
++++ b/target/linux/airoha/patches-6.18/620-net-pcs-airoha-drop-shared-interface-for-an-restart.patch
+@@ -0,0 +1,71 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: Yanghan Ye <yyh94306@gmail.com>
++Date: Wed, 9 Dec 2026 19:50:34 -0800
++Subject: [PATCH] net: pcs: airoha: drop shared interface state in airoha_pcs_an_restart()
++
++airoha_pcs_priv stores a single controller-wide `interface` field that
++is overwritten whenever any port runs airoha_pcs_config(). On a 2-port
++PCS controller (such as an7581-pcs-pcie), configuring port 1 in USXGMII
++or 10GBASER mode overwrites priv->interface and causes
++airoha_pcs_an_restart() on port 0 to write the wrong register bank or
++silently return.
++
++phylink_pcs_an_restart() only invokes pcs_an_restart() for 802.3z
++interfaces (1000BASE-X and 2500BASE-X), both of which restart
++autonegotiation through the port's maps->hsgmii_an bank. Remove the
++shared priv->interface field and pulse maps->hsgmii_an directly in
++airoha_pcs_an_restart().
++
++Signed-off-by: Yanghan Ye <yyh94306@gmail.com>
++---
++--- a/drivers/net/pcs/airoha/pcs-airoha-common.c
+++++ b/drivers/net/pcs/airoha/pcs-airoha-common.c
++@@ -504,7 +504,6 @@ static int airoha_pcs_config(struct phyl
++ 	int ret;
++ 
++ 	maps = &priv->maps[port->index];
++-	priv->interface = interface;
++ 	data = priv->data;
++ 
++ 	/* Apply Analog and Digital configuration for PCS */
++@@ -714,25 +713,11 @@ static void airoha_pcs_an_restart(struct
++ 
++ 	maps = &priv->maps[port->index];
++ 
++-	switch (priv->interface) {
++-	case PHY_INTERFACE_MODE_SGMII:
++-	case PHY_INTERFACE_MODE_1000BASEX:
++-	case PHY_INTERFACE_MODE_2500BASEX:
++-		regmap_set_bits(maps->hsgmii_an, AIROHA_PCS_HSGMII_AN_SGMII_REG_AN_0,
++-				AIROHA_PCS_HSGMII_AN_SGMII_AN_RESTART);
++-		udelay(3);
++-		regmap_clear_bits(maps->hsgmii_an, AIROHA_PCS_HSGMII_AN_SGMII_REG_AN_0,
++-				  AIROHA_PCS_HSGMII_AN_SGMII_AN_RESTART);
++-		break;
++-	case PHY_INTERFACE_MODE_USXGMII:
++-		regmap_set_bits(maps->usxgmii_pcs, AIROHA_PCS_USXGMII_PCS_AN_CONTROL_0,
++-				AIROHA_PCS_USXGMII_AN_RESTART);
++-		udelay(3);
++-		regmap_clear_bits(maps->usxgmii_pcs, AIROHA_PCS_USXGMII_PCS_AN_CONTROL_0,
++-				  AIROHA_PCS_USXGMII_AN_RESTART);
++-	default:
++-		return;
++-	}
+++	regmap_set_bits(maps->hsgmii_an, AIROHA_PCS_HSGMII_AN_SGMII_REG_AN_0,
+++			AIROHA_PCS_HSGMII_AN_SGMII_AN_RESTART);
+++	udelay(3);
+++	regmap_clear_bits(maps->hsgmii_an, AIROHA_PCS_HSGMII_AN_SGMII_REG_AN_0,
+++			  AIROHA_PCS_HSGMII_AN_SGMII_AN_RESTART);
++ }
++ 
++ static void airoha_pcs_link_up(struct phylink_pcs *pcs, unsigned int neg_mode,
++--- a/drivers/net/pcs/airoha/pcs-airoha.h
+++++ b/drivers/net/pcs/airoha/pcs-airoha.h
++@@ -1642,7 +1642,6 @@ struct airoha_pcs_maps {
++ struct airoha_pcs_priv {
++ 	struct device *dev;
++ 	const struct airoha_pcs_match_data *data;
++-	phy_interface_t interface;
++ 
++ 	struct airoha_pcs_port *ports;
++ 
+diff --git a/target/linux/airoha/patches-6.18/621-net-pcs-airoha-fix-2L-TXPLL-TCL-regmap-fields.patch b/target/linux/airoha/patches-6.18/621-net-pcs-airoha-fix-2L-TXPLL-TCL-regmap-fields.patch
+new file mode 100644
+index 00000000000000..7400f7cce513b7
+--- /dev/null
++++ b/target/linux/airoha/patches-6.18/621-net-pcs-airoha-fix-2L-TXPLL-TCL-regmap-fields.patch
+@@ -0,0 +1,43 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: Yanghan Ye <yyh94306@gmail.com>
++Date: Sun, 9 Aug 2026 00:00:00 +0800
++Subject: [PATCH] net: pcs: airoha: fix 2-lane AN7581 TXPLL TCL enable regmap fields
++
++In both 2-lane AN7581 PCIe PCS reg_field tables (lane 0 and lane 1),
++AN7581_PCS_TXPLL_TCL_LPF_EN was mistakenly pointed at the single-lane
++register AIROHA_PCS_ANA_PXP_TXPLL_TCL_LPF_EN (bit 0) and
++AN7581_PCS_TXPLL_TCL_AMP_EN was placed at bit 24 of
++AIROHA_PCS_ANA_PXP_2L_TXPLL_TCL_AMP_VREF.
++
++Per the Airoha EN7581 2-lane SerDes register map (SDK
++RG_PXP_2L_TXPLL_TCL_LPF_EN / RG_PXP_2L_TXPLL_TCL_AMP_EN), bit 24 of
++AIROHA_PCS_ANA_PXP_2L_TXPLL_TCL_AMP_VREF is TCL_LPF_EN and bit 16 of
++AIROHA_PCS_ANA_PXP_2L_TXPLL_SDM_OUT is TCL_AMP_EN. Fix both field
++definitions across both 2-lane tables.
++
++Signed-off-by: Yanghan Ye <yyh94306@gmail.com>
++---
++--- a/drivers/net/pcs/airoha/pcs-an7581.c
+++++ b/drivers/net/pcs/airoha/pcs-an7581.c
++@@ -442,8 +442,8 @@ static const struct reg_field an7581_pcs
++ 	[AN7581_PCS_TXPLL_TCL_AMP_GAIN] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TXPLL_SDM_OUT, 24, 26),
++ 	[AN7581_PCS_TXPLL_TCL_AMP_VREF] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TXPLL_TCL_AMP_VREF, 0, 4),
++ 	[AN7581_PCS_TXPLL_TCL_LPF_BW] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TXPLL_TCL_LPF_BW, 0, 2),
++-	[AN7581_PCS_TXPLL_TCL_LPF_EN] = REG_FIELD(AIROHA_PCS_ANA_PXP_TXPLL_TCL_LPF_EN, 0, 0),
++-	[AN7581_PCS_TXPLL_TCL_AMP_EN] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TXPLL_TCL_AMP_VREF, 24, 24),
+++	[AN7581_PCS_TXPLL_TCL_LPF_EN] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TXPLL_TCL_AMP_VREF, 24, 24),
+++	[AN7581_PCS_TXPLL_TCL_AMP_EN] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TXPLL_SDM_OUT, 16, 16),
++ 
++ 	[AN7581_PCS_TX_DMEDGEGEN_EN] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TX0_CKLDO_EN, 24, 24),
++ 	[AN7581_PCS_TX_CKLDO_EN] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TX0_CKLDO_EN, 0, 0),
++@@ -608,8 +608,8 @@ static const struct reg_field an7581_pcs
++ 	[AN7581_PCS_TXPLL_TCL_AMP_GAIN] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TXPLL_SDM_OUT, 24, 26),
++ 	[AN7581_PCS_TXPLL_TCL_AMP_VREF] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TXPLL_TCL_AMP_VREF, 0, 4),
++ 	[AN7581_PCS_TXPLL_TCL_LPF_BW] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TXPLL_TCL_LPF_BW, 0, 2),
++-	[AN7581_PCS_TXPLL_TCL_LPF_EN] = REG_FIELD(AIROHA_PCS_ANA_PXP_TXPLL_TCL_LPF_EN, 0, 0),
++-	[AN7581_PCS_TXPLL_TCL_AMP_EN] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TXPLL_TCL_AMP_VREF, 24, 24),
+++	[AN7581_PCS_TXPLL_TCL_LPF_EN] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TXPLL_TCL_AMP_VREF, 24, 24),
+++	[AN7581_PCS_TXPLL_TCL_AMP_EN] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TXPLL_SDM_OUT, 16, 16),
++ 
++ 	[AN7581_PCS_TX_DMEDGEGEN_EN] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TX1_CKLDO_EN, 24, 24),
++ 	[AN7581_PCS_TX_CKLDO_EN] = REG_FIELD(AIROHA_PCS_ANA_PXP_2L_TX1_CKLDO_EN, 0, 0),

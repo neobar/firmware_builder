@@ -1,0 +1,162 @@
+From: OpenWrt PR #27410
+Subject: [PATCH] airoha: pcs: fix forced 10M SGMII constant and AN_FORCE_CL37 register bank
+Source: https://github.com/openwrt/openwrt/pull/27410
+
+Uses the P0 10M link mode constant, writes AN_FORCE_CL37 through the AN map, and sizes the hsgmii_an resource to 0x64.
+
+diff --git a/target/linux/airoha/dts/an7581.dtsi b/target/linux/airoha/dts/an7581.dtsi
+index ac79517f7993c7..323f493e3cb857 100644
+--- a/target/linux/airoha/dts/an7581.dtsi
++++ b/target/linux/airoha/dts/an7581.dtsi
+@@ -459,7 +459,7 @@
+ 		pon_pcs: pcs@1fa08000 {
+ 			compatible = "airoha,an7581-pcs-pon";
+ 			reg = <0x0 0x1fa08000 0x0 0x1000>,
+-			      <0x0 0x1fa80000 0x0 0x60>,
++			      <0x0 0x1fa80000 0x0 0x64>,
+ 			      <0x0 0x1fa80a00 0x0 0x164>,
+ 			      <0x0 0x1fa84000 0x0 0x450>,
+ 			      <0x0 0x1fa85900 0x0 0x338>,
+@@ -482,7 +482,7 @@
+ 		eth_pcs: pcs@1fa09000 {
+ 			compatible = "airoha,an7581-pcs-eth";
+ 			reg = <0x0 0x1fa09000 0x0 0x1000>,
+-			      <0x0 0x1fa70000 0x0 0x60>,
++			      <0x0 0x1fa70000 0x0 0x64>,
+ 			      <0x0 0x1fa70a00 0x0 0x164>,
+ 			      <0x0 0x1fa74000 0x0 0x450>,
+ 			      <0x0 0x1fa75900 0x0 0x338>,
+@@ -505,13 +505,13 @@
+ 		pcie_pcs: pcs@1fa04000 {
+ 			compatible = "airoha,an7581-pcs-pcie";
+ 			reg = <0x0 0x1fa04000 0x0 0x1000>,
+-			      <0x0 0x1fa50000 0x0 0x60>,
++			      <0x0 0x1fa50000 0x0 0x64>,
+ 			      <0x0 0x1fa50a00 0x0 0x164>,
+ 			      <0x0 0x1fa54000 0x0 0x450>,
+ 			      <0x0 0x1fa55900 0x0 0x338>,
+ 			      <0x0 0x1fa56000 0x0 0x300>,
+ 			      <0x0 0x1fa05000 0x0 0x1000>,
+-			      <0x0 0x1fa60000 0x0 0x60>,
++			      <0x0 0x1fa60000 0x0 0x64>,
+ 			      <0x0 0x1fa60a00 0x0 0x164>,
+ 			      <0x0 0x1fa64000 0x0 0x450>,
+ 			      <0x0 0x1fa65900 0x0 0x338>,
+@@ -537,7 +537,7 @@
+ 		usb_pcs: pcs@1fa07000 {
+ 			compatible = "airoha,an7581-pcs-usb";
+ 			reg = <0x0 0x1fa07000 0x0 0x1000>,
+-			      <0x0 0x1fa90000 0x0 0x60>,
++			      <0x0 0x1fa90000 0x0 0x64>,
+ 			      <0x0 0x1fa90a00 0x0 0x164>,
+ 			      <0x0 0x1fa94000 0x0 0x450>,
+ 			      <0x0 0x1fa96000 0x0 0x300>,
+diff --git a/target/linux/airoha/dts/an7583.dtsi b/target/linux/airoha/dts/an7583.dtsi
+index 851e47f7057746..f22fa69b5fba84 100644
+--- a/target/linux/airoha/dts/an7583.dtsi
++++ b/target/linux/airoha/dts/an7583.dtsi
+@@ -739,7 +739,7 @@
+ 		pon_pcs: pcs@1fa08000 {
+ 			compatible = "airoha,an7583-pcs-pon";
+ 			reg = <0x0 0x1fa08000 0x0 0x1000>,
+-			      <0x0 0x1fa80000 0x0 0x60>,
++			      <0x0 0x1fa80000 0x0 0x64>,
+ 			      <0x0 0x1fa80a00 0x0 0x164>,
+ 			      <0x0 0x1fa84000 0x0 0x450>,
+ 			      <0x0 0x1fa85900 0x0 0x338>,
+@@ -763,7 +763,7 @@
+ 		eth_pcs: pcs@1fa09000 {
+ 			compatible = "airoha,an7583-pcs-eth";
+ 			reg = <0x0 0x1fa09000 0x0 0x1000>,
+-			      <0x0 0x1fa70000 0x0 0x60>,
++			      <0x0 0x1fa70000 0x0 0x64>,
+ 			      <0x0 0x1fa70a00 0x0 0x164>,
+ 			      <0x0 0x1fa74000 0x0 0x450>,
+ 			      <0x0 0x1fa75900 0x0 0x338>,
+diff --git a/target/linux/airoha/patches-6.18/622-net-pcs-airoha-fix-forced-10M-SGMII-link-mode-constant.patch b/target/linux/airoha/patches-6.18/622-net-pcs-airoha-fix-forced-10M-SGMII-link-mode-constant.patch
+new file mode 100644
+index 00000000000000..2d9fa4ce6e80dd
+--- /dev/null
++++ b/target/linux/airoha/patches-6.18/622-net-pcs-airoha-fix-forced-10M-SGMII-link-mode-constant.patch
+@@ -0,0 +1,25 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: Yanghan Ye <yyh94306@gmail.com>
++Date: Wed, 9 Dec 2026 19:50:34 -0800
++Subject: [PATCH] net: pcs: airoha: fix forced 10M SGMII link mode constant
++
++In airoha_pcs_link_up(), the forced SPEED_10 case sets speed_reg to
++AIROHA_PCS_LINK_MODE_P0_100M instead of AIROHA_PCS_LINK_MODE_P0_10M,
++programming 100M mode in MULTI_SGMII_SGMII_STS_CTRL_0 when 10M was
++requested.
++
++Use AIROHA_PCS_LINK_MODE_P0_10M for SPEED_10.
++
++Signed-off-by: Yanghan Ye <yyh94306@gmail.com>
++---
++--- a/drivers/net/pcs/airoha/pcs-airoha-common.c
+++++ b/drivers/net/pcs/airoha/pcs-airoha-common.c
++@@ -852,7 +852,7 @@ static void airoha_pcs_link_up(struct ph
++ 				ck_gen_mode = AIROHA_PCS_HSGMII_PCS_FORCE_CUR_SGMII_MODE_100;
++ 				break;
++ 			case SPEED_10:
++-				speed_reg = AIROHA_PCS_LINK_MODE_P0_100M;
+++				speed_reg = AIROHA_PCS_LINK_MODE_P0_10M;
++ 				if_mode = AIROHA_PCS_HSGMII_AN_SPEED_FORCE_MODE_10;
++ 				ck_gen_mode = AIROHA_PCS_HSGMII_PCS_FORCE_CUR_SGMII_MODE_10;
++ 				break;
+diff --git a/target/linux/airoha/patches-6.18/623-net-pcs-airoha-fix-AN_FORCE_CL37-register-bank.patch b/target/linux/airoha/patches-6.18/623-net-pcs-airoha-fix-AN_FORCE_CL37-register-bank.patch
+new file mode 100644
+index 00000000000000..1d6994398770fd
+--- /dev/null
++++ b/target/linux/airoha/patches-6.18/623-net-pcs-airoha-fix-AN_FORCE_CL37-register-bank.patch
+@@ -0,0 +1,50 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: Yanghan Ye <yyh94306@gmail.com>
++Date: Wed, 9 Dec 2026 19:50:34 -0800
++Subject: [PATCH] net: pcs: airoha: fix AN_FORCE_CL37 register bank and clear on mode change
++
++In airoha_pcs_config(), AIROHA_PCS_HSGMII_AN_SGMII_REG_AN_FORCE_CL37 is
++written through maps->hsgmii_pcs instead of maps->hsgmii_an (the HSGMII
++AN register bank where all AIROHA_PCS_HSGMII_AN_SGMII_REG_* registers
++live), and neither AIROHA_PCS_SGMII_SEND_AN_ERR_EN nor
++AIROHA_PCS_HSGMII_AN_FORCE_AN_DONE is ever cleared when switching away
++from forced 1000BASE-X to in-band 1000BASE-X, SGMII, or 2500BASE-X.
++
++Program AN_FORCE_CL37 in maps->hsgmii_an and update both bits explicitly
++for SGMII, 1000BASE-X, and 2500BASE-X so forced Clause 37 state does not
++leak across mode changes.
++
++Signed-off-by: Yanghan Ye <yyh94306@gmail.com>
++---
++--- a/drivers/net/pcs/airoha/pcs-airoha-common.c
+++++ b/drivers/net/pcs/airoha/pcs-airoha-common.c
++@@ -682,13 +682,23 @@ static int airoha_pcs_config(struct phyl
++ 				AIROHA_PCS_HSGMII_PCS_MODE2_EN);
++ 	}
++ 
++-	if (interface == PHY_INTERFACE_MODE_1000BASEX &&
++-	    neg_mode != PHYLINK_PCS_NEG_INBAND_ENABLED) {
++-		regmap_set_bits(maps->hsgmii_pcs, AIROHA_PCS_HSGMII_PCS_CTROL_1,
++-				AIROHA_PCS_SGMII_SEND_AN_ERR_EN);
+++	if (interface == PHY_INTERFACE_MODE_SGMII ||
+++	    interface == PHY_INTERFACE_MODE_1000BASEX ||
+++	    interface == PHY_INTERFACE_MODE_2500BASEX) {
+++		bool force_cl37 = interface == PHY_INTERFACE_MODE_1000BASEX &&
+++				  neg_mode != PHYLINK_PCS_NEG_INBAND_ENABLED;
++ 
++-		regmap_set_bits(maps->hsgmii_pcs, AIROHA_PCS_HSGMII_AN_SGMII_REG_AN_FORCE_CL37,
++-				AIROHA_PCS_HSGMII_AN_FORCE_AN_DONE);
+++		regmap_update_bits(maps->hsgmii_pcs,
+++				   AIROHA_PCS_HSGMII_PCS_CTROL_1,
+++				   AIROHA_PCS_SGMII_SEND_AN_ERR_EN,
+++				   force_cl37 ?
+++				   AIROHA_PCS_SGMII_SEND_AN_ERR_EN : 0);
+++
+++		regmap_update_bits(maps->hsgmii_an,
+++				   AIROHA_PCS_HSGMII_AN_SGMII_REG_AN_FORCE_CL37,
+++				   AIROHA_PCS_HSGMII_AN_FORCE_AN_DONE,
+++				   force_cl37 ?
+++				   AIROHA_PCS_HSGMII_AN_FORCE_AN_DONE : 0);
++ 	}
++ 
++ 	if (interface == PHY_INTERFACE_MODE_2500BASEX) {
