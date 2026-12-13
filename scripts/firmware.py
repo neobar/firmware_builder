@@ -12,10 +12,12 @@ DEVICES = json.loads((ROOT / 'devices.json').read_text())
 REQUIRED = ('kmod-nft-tproxy', 'kmod-nft-socket', 'openssh-sftp-server',
             'kmod-nft-bridge', 'kmod-tun', 'luci')
 RE_CS_08_POLICY = json.loads((ROOT / 'configs/re-cs-08-packages.json').read_text())
+# Directories applied to every device of a repository, in order. A patch that
+# only fits one fork goes into a directory listed for that fork alone.
 COMMON_PATCH_DIRS = {
-    'openwrt/openwrt': 'openwrt',
-    'immortalwrt/immortalwrt': 'immortalwrt',
-    'VIKINGYFY/immortalwrt': 'immortalwrt',
+    'openwrt/openwrt': ('openwrt',),
+    'immortalwrt/immortalwrt': ('immortalwrt', 'immortalwrt-only'),
+    'VIKINGYFY/immortalwrt': ('immortalwrt',),
 }
 
 
@@ -75,7 +77,7 @@ def apply_patches(directory):
 
 
 def prepare(device):
-    if common := COMMON_PATCH_DIRS.get(DEVICES[device]['repository']):
+    for common in COMMON_PATCH_DIRS.get(DEVICES[device]['repository'], ()):
         apply_patches(common)
     patch_dir = 'xr1710g' if device == 'gemtek-xr1710g' else device
     apply_patches(patch_dir)

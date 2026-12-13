@@ -65,8 +65,10 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
 
 ## 源码与补丁
 
-源码准备阶段先按仓库应用公共补丁，再应用设备目录的补丁：
-`openwrt/openwrt` 用 `patches/openwrt/`，两个 ImmortalWrt 仓库都用 `patches/immortalwrt/`。
+源码准备阶段先按仓库应用公共补丁，再应用设备目录的补丁。`patches/openwrt/` 用于
+`openwrt/openwrt`；两个 ImmortalWrt 仓库共用 `patches/immortalwrt/`，只适用于
+`immortalwrt/immortalwrt` 的补丁放在 `patches/immortalwrt-only/`，其 dnsmasq 基线
+与 VIKINGYFY 不同。
 
 - 两个 ImmortalWrt 仓库的 libffi 3.8.0 开发文件安装规则与同版本 OpenWrt 一致，不再从
   旧 target 子目录复制内部头文件 `fficonfig.h`；保留正常安装的 `ffi.h`、`ffitarget.h`
@@ -97,6 +99,19 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
 - [OpenWrt PR #27404](https://github.com/openwrt/openwrt/pull/27404)：`AP_VLAN` 的
   forward-path 查找改用 `sta_info_get()` 限定归属，避免把硬件卸载转发路径挂到别的
   虚拟接口（mac80211 `611`）。
+
+- [OpenWrt PR #27439](https://github.com/openwrt/openwrt/pull/27439)：为 dnsmasq 2.93
+  补齐上游 `016`–`027` 共 12 个安全补丁（已随 openwrt 源码合入，仅 ImmortalWrt 副本
+  仍需保留），修 DNSSEC 证明越界、SOA 数值字段未按
+  RDLENGTH 校验、`relay_upstream6` 与 `send_ra_alias` 的释放后使用、TCP 父子管道竞态、
+  UDP 上游套接字先 bind 再 connect（SAD DNS）、DHCPv6 tag 无限循环与 edns0 越界读；
+  涉及 CVE-2026-12969、CVE-2026-133730、CVE-2026-149676 及两次 CVE-2026-4891。
+  发布号改为 18。VIKINGYFY 的 dnsmasq 补丁基线不同，未应用该补丁。
+- [OpenWrt PR #27435](https://github.com/openwrt/openwrt/pull/27435)：`legacy-sdcard`
+  的 `check_image` 会比较镜像最后一个分区的结束位置与磁盘容量，镜像放不下时拒绝升级
+  并返回 74（`--force` 无法覆盖），避免 `dd` 在磁盘末尾截断后仍继续升级、
+  最后一个分区落在磁盘之外导致系统无法启动。rockchip 带有 `legacy-sdcard` feature，
+  Photonicat 走该路径，因此两个 fork 都应用。
 
 源码提交固定在 `devices.json`，设备支持和内核补丁不会跟随分支静默漂移。
 Feeds 按源码中的 `feeds.conf.default` 更新，实际 feed 提交记录在 `source-versions.txt`。

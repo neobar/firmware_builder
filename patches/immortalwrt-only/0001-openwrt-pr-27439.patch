@@ -1,0 +1,964 @@
+From: OpenWrt PR #27439
+Subject: [PATCH] dnsmasq: cherry-pick upstream security fixes for CVEs and SAD DNS
+Source: https://github.com/openwrt/openwrt/pull/27439
+
+Adds upstream dnsmasq 2.93 patches 016-027: DNSSEC proof bounds, SOA
+RDLENGTH checks, use-after-free in relay_upstream6 and send_ra_alias,
+TCP parent-pipe race, UDP sockets bound before connect (SAD DNS), and
+DHCPv6 tag handling. Fixes CVE-2026-12969, CVE-2026-133730,
+CVE-2026-149676 and two repeats of CVE-2026-4891.
+
+diff --git a/package/network/services/dnsmasq/Makefile b/package/network/services/dnsmasq/Makefile
+index 6c2ed8852c2ab7..17173ab8ac073e 100644
+--- a/package/network/services/dnsmasq/Makefile
++++ b/package/network/services/dnsmasq/Makefile
+@@ -10,7 +10,7 @@ include $(TOPDIR)/rules.mk
+ PKG_NAME:=dnsmasq
+ PKG_UPSTREAM_VERSION:=2.93
+ PKG_VERSION:=$(subst test,~~test,$(subst rc,~rc,$(PKG_UPSTREAM_VERSION)))
+-PKG_RELEASE:=17
++PKG_RELEASE:=18
+ 
+ PKG_SOURCE:=$(PKG_NAME)-$(PKG_UPSTREAM_VERSION).tar.xz
+ PKG_SOURCE_URL:=https://thekelleys.org.uk/dnsmasq/
+diff --git a/package/network/services/dnsmasq/patches/016-Fix-race-in-TCP-process-to-parent-pipe.patch b/package/network/services/dnsmasq/patches/016-Fix-race-in-TCP-process-to-parent-pipe.patch
+new file mode 100644
+index 00000000000000..463be0d3a72c4a
+--- /dev/null
++++ b/package/network/services/dnsmasq/patches/016-Fix-race-in-TCP-process-to-parent-pipe.patch
+@@ -0,0 +1,149 @@
++From 295d5467055ecdbad118748fde788c13d2966887 Mon Sep 17 00:00:00 2001
++From: Simon Kelley <simon@thekelleys.org.uk>
++Date: Mon, 23 Nov 2026 16:29:17 +0000
++Subject: [PATCH] Fix race in TCP-process to parent pipe.
++
++The pipe from a TCP handler process to the main dnsmasq process
++is used to return information back to the main process, normally
++RRsets for caching, but other messages too. This all normally happens
++synchronously, but there's one situation where this is not true.
++
++If the TCP handler process last for too long, it is reaped by ALARM
++signal, and if the TCP handler process is working on DNSSEC
++validation which started in UDP mode, but got promoted to TCP,
++then a report of that fact gets sent to the main process so that
++the blocked UDP query can be released to fail. By it's nature this
++happens asynchronously and if the alarm signal interrupts whilst
++another message is being send down the pipe, the two messages get
++interleaved and garbage results. If this happens by accident
++the usual result to a crash, but it could be manipulated by an
++attacker to poison the cache or overwrite random memory.
++
++The fix is to block the alarm signals whilst other processes
++are sending messages down the pipe.
++
++Thanks to Daniel Wade for finding and analysing this problem.
++---
++ src/cache.c   |  2 ++
++ src/dnsmasq.c | 23 +++++++++++++++++++++--
++ src/dnsmasq.h |  1 +
++ src/rfc1035.c | 12 ++++++++++--
++ 4 files changed, 34 insertions(+), 4 deletions(-)
++
++--- a/src/cache.c
+++++ b/src/cache.c
++@@ -872,6 +872,7 @@ void cache_end_insert(void)
++   if (daemon->pipe_to_parent != -1)
++     {
++       unsigned char op = PIPE_OP_INSERT;
+++      pipe_hold_alarm(1);
++       read_write(daemon->pipe_to_parent, &op, sizeof(op), RW_WRITE);
++     }
++ 
++@@ -935,6 +936,7 @@ void cache_end_insert(void)
++     {
++       ssize_t m = -1;
++       read_write(daemon->pipe_to_parent, (unsigned char *)&m, sizeof(m), RW_WRITE);
+++      pipe_hold_alarm(0);
++     }
++ }
++ 
++--- a/src/dnsmasq.c
+++++ b/src/dnsmasq.c
++@@ -1368,7 +1368,7 @@ static void sig_handler(int sig)
++ 	  else
++ 	    {
++ 	      /* udp_to_tcp transfer.
++-		 If daemon->header_to_tcp is NULL the waiting is over and
+++		 If daemon->header_to_tcp is NULL we're in debug mode and
++ 		 we can let things take their course, otherwise, send a failure
++ 		 return down the pipe to unblock the UDP transaction and kill
++ 		 the process. */
++@@ -1437,6 +1437,17 @@ void send_alarm(time_t event, time_t now
++     }
++ }
++ 
+++
+++/* Don't let the alarm handler interleave messages on the parent pipe. */
+++void pipe_hold_alarm(int hold)
+++{
+++  sigset_t set;
+++
+++  sigemptyset(&set);
+++  sigaddset(&set, SIGALRM);
+++  sigprocmask(hold ? SIG_BLOCK : SIG_UNBLOCK, &set, NULL);
+++}
+++
++ void queue_event(int event)
++ {
++   send_event(pipewrite, event, 0, NULL);
++@@ -2221,7 +2232,9 @@ static void do_tcp_connection(struct lis
++   if (!option_bool(OPT_DEBUG))
++     {
++ #ifdef HAVE_DNSSEC
+++       pipe_hold_alarm(1);
++        cache_update_hwm(); /* Sneak out possibly updated crypto HWM values. */
+++       pipe_hold_alarm(0);
++ #endif
++ 
++       close(daemon->pipe_to_parent);
++@@ -2337,6 +2350,8 @@ int swap_to_tcp(struct frec *forward, ti
++      {
++        unsigned char op = PIPE_OP_RESULT;
++ 
+++       pipe_hold_alarm(1); /* Released below, once the pipe is closed. */
+++
++        /* tell our parent we're done, and what the result was then exit. */
++        read_write(daemon->pipe_to_parent, &op, sizeof(op), RW_WRITE);
++        read_write(daemon->pipe_to_parent, (unsigned char *)&status, sizeof(status), RW_WRITE);
++@@ -2352,7 +2367,11 @@ int swap_to_tcp(struct frec *forward, ti
++        cache_update_hwm(); /* Sneak out possibly updated crypto HWM values. */
++               
++        close(daemon->pipe_to_parent);
++-       
+++       /* Nothing more goes up the pipe. Let the alarm in again, so a log
+++	  socket that never drains can't hold us in flush_log() for ever.
+++	  With forward_to_tcp clear, the handler just exits. */
+++       daemon->forward_to_tcp = NULL;
+++       pipe_hold_alarm(0);
++        flush_log();
++        _exit(0);
++      }
++--- a/src/dnsmasq.h
+++++ b/src/dnsmasq.h
++@@ -1383,6 +1383,7 @@ void cache_end_insert(void);
++ void cache_start_insert(void);
++ unsigned int cache_remove_uid(const unsigned int uid);
++ int cache_recv_insert(time_t now, int fd);
+++void pipe_hold_alarm(int hold);
++ #ifdef HAVE_DNSSEC
++ void cache_update_hwm(void);
++ #endif
++--- a/src/rfc1035.c
+++++ b/src/rfc1035.c
++@@ -1007,7 +1007,11 @@ int extract_addresses(struct dns_header
++ 		      if (ipsets)
++ 			{
++ 			  if (daemon->pipe_to_parent != -1)
++-			    cache_send_ipset(PIPE_OP_IPSET, ipsets, flags, &addr);
+++			    {
+++			      pipe_hold_alarm(1);
+++			      cache_send_ipset(PIPE_OP_IPSET, ipsets, flags, &addr);
+++			      pipe_hold_alarm(0);
+++			    }
++ 			  else
++ 			    for (ipsets_cur = ipsets->sets; *ipsets_cur; ipsets_cur++)
++ 			      if (add_to_ipset(*ipsets_cur, &addr, flags, 0) == 0)
++@@ -1018,7 +1022,11 @@ int extract_addresses(struct dns_header
++ 		      if (nftsets)
++ 			{
++ 			  if (daemon->pipe_to_parent != -1)
++-			    cache_send_ipset(PIPE_OP_NFTSET, nftsets, flags, &addr);
+++			    {
+++			      pipe_hold_alarm(1);
+++			      cache_send_ipset(PIPE_OP_NFTSET, nftsets, flags, &addr);
+++			      pipe_hold_alarm(0);
+++			    }
++ 			  else
++ 			    for (nftsets_cur = nftsets->sets; *nftsets_cur; nftsets_cur++)
++ 			      if (add_to_nftset(*nftsets_cur, &addr, flags, 0) == 0)
+diff --git a/package/network/services/dnsmasq/patches/017-Fix-use-after-free-in-relay_upstream6.patch b/package/network/services/dnsmasq/patches/017-Fix-use-after-free-in-relay_upstream6.patch
+new file mode 100644
+index 00000000000000..4d29231618bf6e
+--- /dev/null
++++ b/package/network/services/dnsmasq/patches/017-Fix-use-after-free-in-relay_upstream6.patch
+@@ -0,0 +1,45 @@
++From 9785e2ec41b9b4e9bac40608565f5a18d4035a17 Mon Sep 17 00:00:00 2001
++From: Georgi Steffenhagen <georgisteffenhagen@servertec.net>
++Date: Mon, 23 Nov 2026 20:27:17 +0100
++Subject: [PATCH] Fix use-after-free in relay_upstream6(). CVE-2026-133730
++
++relay_upstream6() takes a pointer to the Relay-forward header at the
++start of the output packet, then adds the client link-layer address
++and relay message options, and then writes the link-address into the
++header through that pointer, once for each relay. Adding the options
++makes expand_buf() move the packet buffer whenever the relayed message
++doesn't fit the buffer as it is, and the buffer starts out at 548
++bytes. The link-address is then written into memory which has been
++freed, and the packet goes out with an empty link-address.
++
++One DHCPv6 message of about 500 bytes or more arriving on an interface
++with --dhcp-relay configured is enough for that. With a normal build
++it takes a few messages of growing size to crash dnsmasq: the write
++lands on the heap's own bookkeeping in the freed block.
++
++Up to 2.86 the link-address was written before the options were
++added. Commit 7fbf1cc ("Improve the performance of DHCP relay.")
++moved it into the loop over the relays, so 2.87 is the first release
++with the problem.
++
++Find the header again once the packet is complete.
++
++Credit to Akin Yilmaz (DecompilerAI) and, independently,
++Georgi Steffenhagen <georgisteffenhagen@servertec.net> for finding this.
++---
++ src/rfc3315.c | 4 ++++
++ 1 file changed, 4 insertions(+)
++
++--- a/src/rfc3315.c
+++++ b/src/rfc3315.c
++@@ -2218,6 +2218,10 @@ int relay_upstream6(int iface_index, ssi
++   put_opt6(inbuff, sz);
++   end_opt6(o);
++   
+++  /* Adding the options above may have moved the packet buffer,
+++     so find the header again before writing to it below. */
+++  header = daemon->outpacket.iov_base;
+++  
++   for (; relay; relay = relay->next)
++     if (relay->iface_index != 0 && relay->iface_index == iface_index)
++       {
+diff --git a/package/network/services/dnsmasq/patches/018-Fix-use-after-free-in-send_ra_alias-for-large-router.patch b/package/network/services/dnsmasq/patches/018-Fix-use-after-free-in-send_ra_alias-for-large-router.patch
+new file mode 100644
+index 00000000000000..47f1c0478a3268
+--- /dev/null
++++ b/package/network/services/dnsmasq/patches/018-Fix-use-after-free-in-send_ra_alias-for-large-router.patch
+@@ -0,0 +1,51 @@
++From 34b9f9117fcf4b16f206898624e7decb950182d1 Mon Sep 17 00:00:00 2001
++From: Georgi Steffenhagen <georgisteffenhagen@servertec.net>
++Date: Mon, 23 Nov 2026 20:27:26 +0100
++Subject: [PATCH] Fix use-after-free in send_ra_alias() for large router
++ advertisements.
++
++send_ra_alias() has the same problem relay_upstream6() had. It keeps
++a pointer to the header of the router advertisement while prefixes and
++options are added to the packet, and afterwards sets the router
++lifetime and the M and O flags through it. If the advertisement
++doesn't fit the packet buffer as it is, expand_buf() has moved the
++buffer by then. The flags are set in memory which has been freed, and
++the advertisement goes out without them, so hosts which see it don't
++use DHCPv6.
++
++The buffer starts out at 548 bytes, so this takes an advertisement
++larger than that: many prefixes on one interface, or long lists of DNS
++servers or search domains. It happens each time an advertisement needs
++a larger buffer than any packet before it.
++
++Find the header again each time before writing to it.
++
++Credit to Georgi Steffenhagen (ServerTec IT Engineering) for
++finding and fixing this.
++---
++ src/radv.c | 7 +++++++
++ 1 file changed, 7 insertions(+)
++
++--- a/src/radv.c
+++++ b/src/radv.c
++@@ -400,6 +400,10 @@ static void send_ra_alias(time_t now, in
++ 	up = &context->next;
++     }
++     
+++  /* Adding the prefixes above may have moved the packet buffer,
+++     so find the header again before writing to it. */
+++  ra = daemon->outpacket.iov_base;
+++
++   /* If we're advertising only old prefixes, set router lifetime to zero. */
++   if (old_prefix && !parm.found_context)
++     ra->lifetime = htons(0);
++@@ -531,6 +535,9 @@ static void send_ra_alias(time_t now, in
++       put_opt6(&parm.link_local, IN6ADDRSZ);
++     }
++ 
+++  /* The options added since then may have moved the buffer again. */
+++  ra = daemon->outpacket.iov_base;
+++
++   /* set managed bits unless we're providing only RA on this link */
++   if (parm.managed)
++     ra->flags |= 0x80; /* M flag, managed, */
+diff --git a/package/network/services/dnsmasq/patches/019-connect-UDP-sockets-to-upstream-DNS-servers-to-mitig.patch b/package/network/services/dnsmasq/patches/019-connect-UDP-sockets-to-upstream-DNS-servers-to-mitig.patch
+new file mode 100644
+index 00000000000000..4f77300802e78d
+--- /dev/null
++++ b/package/network/services/dnsmasq/patches/019-connect-UDP-sockets-to-upstream-DNS-servers-to-mitig.patch
+@@ -0,0 +1,155 @@
++From cc32bce779f26abc6ade6b479ea15ae563b25cd1 Mon Sep 17 00:00:00 2001
++From: Simon Kelley <simon@thekelleys.org.uk>
++Date: Sun, 29 Nov 2026 14:59:34 +0000
++Subject: [PATCH] connect() UDP sockets to upstream DNS servers to mitigate SAD
++ DNS attack.
++
++https://www.saddns.net/
++
++When making a socket to talk to an upstream DNS server via UDP,
++call connect() to bind the socket to receiving replies from only that
++one server. This mitigates the SAD poisoning attack.
++
++Note that in some circumstances, this will slightly increase resource
++use: previously, when forwarding the a query to multiple servers in
++parallel, one socket would commonly be used. Now, a socket has to be
++created and connect()ed for each server.
++---
++ src/forward.c | 53 +++++++++++++++++++++++++++------------------------
++ src/loop.c    |  3 +--
++ 2 files changed, 29 insertions(+), 27 deletions(-)
++
++--- a/src/forward.c
+++++ b/src/forward.c
++@@ -134,14 +134,6 @@ static void log_query_mysockaddr(unsigne
++     }
++ }
++ 
++-static void server_send(struct server *server, int fd,
++-			const void *header, size_t plen)
++-{
++-  while (retry_send(sendto(fd, header, plen, 0,
++-			   &server->addr.sa,
++-			   sa_len(&server->addr))));
++-}
++-
++ static int domain_no_rebind(char *domain)
++ {
++   struct rebind_domain *rbd;
++@@ -533,9 +525,8 @@ static void forward_query(int udpfd, uni
++ 	  if (option_bool(OPT_CONNTRACK))
++ 	    set_outgoing_mark(forward, fd);
++ #endif
++-	  if (retry_send(sendto(fd, (char *)header, plen, 0,
++-				&srv->addr.sa,
++-				sa_len(&srv->addr))))
+++	  /* fd is connect()ed by random_sock) */
+++	  if (retry_send(send(fd, (char *)header, plen, 0)))
++ 	    continue;
++ 	  
++ 	  if (errno == 0)
++@@ -1092,7 +1083,7 @@ static void dnssec_validate(struct frec
++ 		    set_outgoing_mark(orig, fd);
++ #endif
++ 
++-		  server_send(server, fd, header, nn);
+++		  while(retry_send(send(fd, (char *)header, nn, 0)));
++ 		  server->queries++;
++ #ifdef HAVE_DUMPFILE
++ 		  dump_packet_udp(DUMP_SEC_QUERY, (void *)header, (size_t)nn, NULL, &server->addr, fd);
++@@ -2821,6 +2812,8 @@ static int random_sock(struct server *s)
++ 
++   if ((fd = socket(s->source_addr.sa.sa_family, SOCK_DGRAM, 0)) != -1)
++     {
+++      int connecterr = 0;
+++     
++       /* We need to set IPV6ONLY so we can use the same ports
++ 	 for IPv4 and IPV6, otherwise, in restriced port situations,
++ 	 we can end up with all our available ports in use for 
++@@ -2828,27 +2821,37 @@ static int random_sock(struct server *s)
++       if (s->source_addr.sa.sa_family == AF_INET6)
++ 	{
++ 	  int opt = 1;
++-
+++	  
++ 	  if (setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &opt, sizeof(opt)) == -1)
++ 	    {
++ 	      close(fd);
++ 	      return -1;
++ 	    }
++ 	}
++-      
++-      if (local_bind(fd, &s->source_addr, s->interface, s->ifindex, 0))
+++
+++      if (connect(fd, &s->addr.sa, sa_len(&s->addr)) == -1)
+++	connecterr = 1;
+++      else if (local_bind(fd, &s->source_addr, s->interface, s->ifindex, 0))
++ 	return fd;
++ 
++       /* don't log errors due to running out of available ports, we handle those. */
++-      if (!sockaddr_isnull(&s->source_addr) || errno != EADDRINUSE)
+++      if (connecterr || !sockaddr_isnull(&s->source_addr) || errno != EADDRINUSE)
++ 	{
++-	  if (s->interface[0] == 0)
+++	  char *mess;
+++
+++	  if (connecterr)
+++	    mess = _("failed to connect server socket to %s: %s");
+++	  else
+++	    mess = _("failed to bind server socket to %s: %s");
+++
+++	  if (connecterr)
+++	    (void)prettyprint_addr(&s->addr, daemon->addrbuff);
+++	  else if (s->interface[0] == 0)
++ 	    (void)prettyprint_addr(&s->source_addr, daemon->addrbuff);
++ 	  else
++ 	    safe_strncpy(daemon->addrbuff, s->interface, ADDRSTRLEN);
++ 	  
++-	  my_syslog(LOG_ERR, _("failed to bind server socket to %s: %s"),
++-		    daemon->addrbuff, strerror(errno));
+++	  my_syslog(LOG_ERR, mess, daemon->addrbuff, strerror(errno));
++ 	}
++ 	  
++       close(fd);
++@@ -2857,14 +2860,15 @@ static int random_sock(struct server *s)
++   return -1;
++ }
++ 
++-/* compare source addresses and interface, serv2 can be null. */
+++/* compare source/dest addresses and interface, serv2 can be null. */
++ static int server_isequal(const struct server *serv1,
++ 			 const struct server *serv2)
++ {
++   return (serv2 &&
++-    serv2->ifindex == serv1->ifindex &&
++-    sockaddr_isequal(&serv2->source_addr, &serv1->source_addr) &&
++-    strncmp(serv2->interface, serv1->interface, IF_NAMESIZE) == 0);
+++	  serv2->ifindex == serv1->ifindex &&
+++	  sockaddr_isequal(&serv2->source_addr, &serv1->source_addr) &&
+++	  sockaddr_isequal(&serv2->addr, &serv1->addr) &&
+++	  strncmp(serv2->interface, serv1->interface, IF_NAMESIZE) == 0);
++ }
++ 
++ /* fdlp points to chain of randomfds already in use by transaction.
++@@ -3310,8 +3314,7 @@ static struct frec *lookup_frec(time_t n
++ void resend_query(void)
++ {
++   if (daemon->srv_save)
++-    server_send(daemon->srv_save, daemon->fd_save,
++-		daemon->packet, daemon->packet_len);
+++    while(retry_send(send(daemon->fd_save, (char *)daemon->packet, daemon->packet_len, 0)));
++ }
++ 
++ /* A server record is going away, remove references to it */
++--- a/src/loop.c
+++++ b/src/loop.c
++@@ -41,8 +41,7 @@ void loop_send_probes(void)
++ 	 if ((fd = allocate_rfd(&rfds, serv)) == -1)
++ 	   continue;
++ 	 
++-	 while (retry_send(sendto(fd, daemon->packet, len, 0, 
++-				  &serv->addr.sa, sa_len(&serv->addr))));
+++	 while (retry_send(send(fd, daemon->packet, len, 0)));
++        }
++ 
++    free_rfds(&rfds);
+diff --git a/package/network/services/dnsmasq/patches/020-Fix-possible-DNSSEC-bypass-in-prove_non_existence_ns.patch b/package/network/services/dnsmasq/patches/020-Fix-possible-DNSSEC-bypass-in-prove_non_existence_ns.patch
+new file mode 100644
+index 00000000000000..f1bac09146df0e
+--- /dev/null
++++ b/package/network/services/dnsmasq/patches/020-Fix-possible-DNSSEC-bypass-in-prove_non_existence_ns.patch
+@@ -0,0 +1,37 @@
++From 5ef5406a0c622f419b700c06b179b7be0a6c9925 Mon Sep 17 00:00:00 2001
++From: Simon Kelley <simon@thekelleys.org.uk>
++Date: Mon, 30 Nov 2026 20:44:13 +0000
++Subject: [PATCH] Fix possible DNSSEC bypass in prove_non_existence_nsec()
++MIME-Version: 1.0
++Content-Type: text/plain; charset=UTF-8
++Content-Transfer-Encoding: 8bit
++
++Thanks to 전승훈 <snowjeon2@cau.ac.kr> for finding this bug, it's
++a repeat of the problems seen in CVE-2026-4891.
++
++Their explanation:
++In prove_non_existence_nsec() around line 1296 of dnssec.c,
++the second extract_name() call uses plen as its bound instead of
++psave+rdlen. So if a crafted NSEC record has a Next Domain Name
++that's longer than rdlen declares, extract_name() happily reads
++past the rdata boundary (still within the packet, so no crash), and then
++rdlen -= (p - psave) goes negative. The while (rdlen > 0) bitmap loop
++never runs, and the function returns 0 as if non-existence was proven,
++without ever checking the type bitmap.
++---
++ src/dnssec.c | 4 +++-
++ 1 file changed, 3 insertions(+), 1 deletion(-)
++
++--- a/src/dnssec.c
+++++ b/src/dnssec.c
++@@ -1285,7 +1285,9 @@ static int prove_non_existence_nsec(stru
++       GETSHORT(rdlen, p);
++       psave = p;
++ 
++-      if (!extract_name(header, plen, &p, workspace2, EXTR_NAME_EXTRACT, 0))
+++      /* If the name is longer that rdlen, then our bitmap code gets
+++	 very confused. Doing that deliberately can bypass type bitmap checks. */
+++      if (!extract_name(header, plen, &p, workspace2, EXTR_NAME_EXTRACT, 0) || (p - psave > rdlen))
++ 	return DNSSEC_FAIL_BADPACKET;
++ 
++       /* If NSEC comes from wildcard expansion, use original wildcard
+diff --git a/package/network/services/dnsmasq/patches/021-Fix-OOB-read-in-find-SOA-attacker-controlled-minTTL.patch b/package/network/services/dnsmasq/patches/021-Fix-OOB-read-in-find-SOA-attacker-controlled-minTTL.patch
+new file mode 100644
+index 00000000000000..c9d8ca4541f8dd
+--- /dev/null
++++ b/package/network/services/dnsmasq/patches/021-Fix-OOB-read-in-find-SOA-attacker-controlled-minTTL.patch
+@@ -0,0 +1,52 @@
++From 035eaa22adff7ba28d2f2cbaf946eb86f2e5f880 Mon Sep 17 00:00:00 2001
++From: Simon Kelley <simon@thekelleys.org.uk>
++Date: Mon, 30 Nov 2026 21:17:40 +0000
++Subject: [PATCH] Fix OOB read in find SOA - attacker-controlled minTTL
++MIME-Version: 1.0
++Content-Type: text/plain; charset=UTF-8
++Content-Transfer-Encoding: 8bit
++
++Thanks to 전승훈 <snowjeon2@cau.ac.kr> for finding this bug, it's
++a repeat of the problems seen in CVE-2026-4891.
++
++Their explanation:
++
++find_soa() reads two DNS names from an SOA record's RDATA using
++extract_name() — the MNAME and RNAME fields. Both calls pass qlen
++(the whole-packet bound) rather than a bound derived from the current record's
++rdlen. If either name contains a compression pointer or is long enough,
++p can be advanced beyond the actual end of the SOA RDATA. The subsequent
++length check CHECK_LEN(header, p, qlen, 20) succeeds whenever the advanced
++pointer still happens to fall within the overall packet, even if it is now
++past the RDATA boundary. The code then executes:
++
++GETLONG(minttl, p); /* reads 4 bytes from the wrong location */ *ttlp = minttl;
++
++The result is that *ttlp is set to 4 bytes read from an arbitrary location inside
++the packet rather than the SOA's actual minimum TTL field. A crafted
++upstream reply with a DNS-compressed MNAME or RNAME in the SOA RDATA can
++therefore cause dnsmasq  to cache any attacker-chosen TTL for negative responses.
++
++Impact
++
++An attacker who controls or can spoof an upstream DNS response can force
++dnsmasq to use an arbitrarily large minimum TTL (up to 2³²−1 seconds ≈ 136 years)
++for NXDOMAIN caching, effectively poisoning the negative cache and causing
++legitimate domains to appear  non-existent to downstream clients indefinitely.
++With a TTL of 0 the same attack can disable negative caching entirely.
++---
++ src/rfc1035.c | 3 ++-
++ 1 file changed, 2 insertions(+), 1 deletion(-)
++
++--- a/src/rfc1035.c
+++++ b/src/rfc1035.c
++@@ -574,7 +574,8 @@ static int find_soa(struct dns_header *h
++ 	      
++ 	      for (j = 0; j < 2; j++) /* MNAME, RNAME */
++ 		{
++-		  if (!extract_name(header, qlen, &p, daemon->workspacename, EXTR_NAME_EXTRACT, 0))
+++		  if (!extract_name(header, qlen, &p, daemon->workspacename, EXTR_NAME_EXTRACT, 0) ||
+++		      (p - psave > rdlen))
++ 		    {
++ 		      if (cache)
++ 			blockdata_free(addr.rrblock.rrdata);
+diff --git a/package/network/services/dnsmasq/patches/022-Fix-possible-infinite-loop-to-dhcpv6-tag-handling.patch b/package/network/services/dnsmasq/patches/022-Fix-possible-infinite-loop-to-dhcpv6-tag-handling.patch
+new file mode 100644
+index 00000000000000..a65b3cb3000457
+--- /dev/null
++++ b/package/network/services/dnsmasq/patches/022-Fix-possible-infinite-loop-to-dhcpv6-tag-handling.patch
+@@ -0,0 +1,58 @@
++From 7d58e5dee570494b34e03b7f739cd12bdd6fb3b1 Mon Sep 17 00:00:00 2001
++From: Simon Kelley <simon@thekelleys.org.uk>
++Date: Fri, 4 Dec 2026 20:51:21 +0000
++Subject: [PATCH] Fix possible infinite loop to dhcpv6 tag-handling.
++
++It was possible for the same --dhcp-vendorclass or --dhcp-userclass option
++to match more than once and thus create a loop in the linked-list
++used to respresent the set of active tags, and put the code that read that
++into an infinite loop.
++
++Code to avoid this was in place, but the check got missed in a couple of
++places.
++
++Thanks to Dickson Wu <dickson.wu@certik.com> for spotting this.
++---
++ src/rfc3315.c | 10 ++++++----
++ 1 file changed, 6 insertions(+), 4 deletions(-)
++
++--- a/src/rfc3315.c
+++++ b/src/rfc3315.c
++@@ -90,7 +90,7 @@ unsigned short dhcp6_reply(struct dhcp_c
++   /* Mark these so we only match each at most once, to avoid tangled linked lists */
++   for (vendor = daemon->dhcp_vendors; vendor; vendor = vendor->next)
++     vendor->netid.next = &vendor->netid;
++-  
+++
++   reset_counter();
++   state.context = context;
++   state.interface = interface;
++@@ -224,7 +224,7 @@ static int dhcp6_maybe_relay(struct stat
++       if ((opt = opt6_find(opts, end, mopt, 1)) &&
++ 	  vendor->len == opt6_len(opt) &&
++ 	  memcmp(vendor->data, opt6_ptr(opt, 0), vendor->len) == 0 &&
++-	  vendor->netid.next != &vendor->netid)
+++	  vendor->netid.next == &vendor->netid)
++ 	{
++ 	  vendor->netid.next = state->tags;
++ 	  state->tags = &vendor->netid;
++@@ -399,7 +399,8 @@ static int dhcp6_no_relay(struct state *
++ 		continue;
++ 
++ 	      /* matching enterprise, no string match. */
++-	      if (vendor->enterprise != 0 && vendor->len == 0)
+++	      if (vendor->enterprise != 0 && vendor->len == 0 &&
+++		  vendor->netid.next == &vendor->netid)
++ 		{
++ 		  vendor->netid.next = state->tags;
++ 		  state->tags = &vendor->netid;
++@@ -418,7 +419,8 @@ static int dhcp6_no_relay(struct state *
++ 	  for (enc_opt = opt6_user_vendor_first(opt6_ptr(opt, offset), enc_end);
++ 	       enc_opt; enc_opt = opt6_user_vendor_next(enc_opt, enc_end))
++ 	    for (i = 0; i <= (opt6_user_vendor_len(enc_opt) - vendor->len); i++)
++-	      if (memcmp(vendor->data, opt6_user_vendor_ptr(enc_opt, i), vendor->len) == 0)
+++	      if (memcmp(vendor->data, opt6_user_vendor_ptr(enc_opt, i), vendor->len) == 0 &&
+++		  vendor->netid.next == &vendor->netid)
++ 		{
++ 		  vendor->netid.next = state->tags;
++ 		  state->tags = &vendor->netid;
+diff --git a/package/network/services/dnsmasq/patches/023-Fix-1-byte-OOB-read-in-edns0.patch b/package/network/services/dnsmasq/patches/023-Fix-1-byte-OOB-read-in-edns0.patch
+new file mode 100644
+index 00000000000000..5ae69ec18088d4
+--- /dev/null
++++ b/package/network/services/dnsmasq/patches/023-Fix-1-byte-OOB-read-in-edns0.patch
+@@ -0,0 +1,35 @@
++From c936b17bc7517863160722dd87b6ea046c3575b2 Mon Sep 17 00:00:00 2001
++From: Dickson Wu <dickson.wu@certik.com>
++Date: Fri, 4 Dec 2026 21:04:42 +0000
++Subject: [PATCH] Fix 1-byte OOB read in edns0.c
++
++In edns0.c:482, check_source reads one byte beyond the allocated
++packet when a malformed upstream ECS reply reaches the
++buffer end under --add-subnet.
++
++Credit to Dickson Wu for the find and the patch.
++---
++ src/edns0.c | 9 ++++++---
++ 1 file changed, 6 insertions(+), 3 deletions(-)
++
++--- a/src/edns0.c
+++++ b/src/edns0.c
++@@ -478,12 +478,15 @@ int check_source(struct dns_header *head
++ 	 {
++ 	   if (peer)
++ 	     {
++-	       /* make sure this doesn't mismatch. */
+++	       /* make sure this doesn't mismatch. Check the length first: an option
+++		  shorter than 4 bytes has no scope_netmask byte to read. */
+++	       if (len != calc_len)
+++		 return 0;
++ 	       opt.scope_netmask = p[3];
++-	       if (len != calc_len || memcmp(p, &opt, len) != 0)
+++	       if (memcmp(p, &opt, len) != 0)
++ 		 return 0;
++ 	     }
++-	   else if (((struct subnet_opt *)p)->source_netmask != 0)
+++	   else if (len >= 3 && ((struct subnet_opt *)p)->source_netmask != 0)
++ 	     return 0;
++ 	 }
++        p += len;
+diff --git a/package/network/services/dnsmasq/patches/024-Fix-UDP-upstream-socket-bind-before-connect.patch b/package/network/services/dnsmasq/patches/024-Fix-UDP-upstream-socket-bind-before-connect.patch
+new file mode 100644
+index 00000000000000..26677557f996f6
+--- /dev/null
++++ b/package/network/services/dnsmasq/patches/024-Fix-UDP-upstream-socket-bind-before-connect.patch
+@@ -0,0 +1,37 @@
++From 6aee2a45f870c1ba3df829decde359ff01f01922 Mon Sep 17 00:00:00 2001
++From: pedro <pedro311@gmail.com>
++Date: Wed, 2 Dec 2026 22:32:55 +0000
++Subject: [PATCH] Fix UDP upstream socket bind before connect
++
++Connecting an unbound UDP socket implicitly assigns a local address and
++port. A subsequent bind() fails with EINVAL when min-port, max-port or
++an explicit source address requires local_bind() to bind the socket.
++
++Bind the local socket and set the outgoing interface before connecting
++to the upstream server. Preserve the existing error reporting.
++
++Fixes: cc32bce779f2 ("connect() UDP sockets to upstream DNS servers to mitigate SAD DNS attack.")
++---
++ src/forward.c | 11 +++++++----
++ 1 file changed, 7 insertions(+), 4 deletions(-)
++
++--- a/src/forward.c
+++++ b/src/forward.c
++@@ -2829,10 +2829,13 @@ static int random_sock(struct server *s)
++ 	    }
++ 	}
++ 
++-      if (connect(fd, &s->addr.sa, sa_len(&s->addr)) == -1)
++-	connecterr = 1;
++-      else if (local_bind(fd, &s->source_addr, s->interface, s->ifindex, 0))
++-	return fd;
+++      if (local_bind(fd, &s->source_addr, s->interface, s->ifindex, 0))
+++	{
+++	  if (connect(fd, &s->addr.sa, sa_len(&s->addr)) == -1)
+++	    connecterr = 1;
+++	  else
+++	    return fd;
+++	}
++ 
++       /* don't log errors due to running out of available ports, we handle those. */
++       if (connecterr || !sockaddr_isnull(&s->source_addr) || errno != EADDRINUSE)
+diff --git a/package/network/services/dnsmasq/patches/025-Use-sendto-for-the-shared-server-sockets-again.patch b/package/network/services/dnsmasq/patches/025-Use-sendto-for-the-shared-server-sockets-again.patch
+new file mode 100644
+index 00000000000000..eca710d73e0c73
+--- /dev/null
++++ b/package/network/services/dnsmasq/patches/025-Use-sendto-for-the-shared-server-sockets-again.patch
+@@ -0,0 +1,103 @@
++From d1bf2bfaaafda259948c7a74821f8a0d0043b67e Mon Sep 17 00:00:00 2001
++From: DL6ER <dl6er@dl6er.de>
++Date: Sun, 6 Dec 2026 07:29:36 +0100
++Subject: [PATCH] Use sendto() for the shared server sockets again.
++
++cc32bce replaced sendto() with send() for queries to upstream
++servers, as random_sock() now connect()s its sockets. The shared
++sockets for --query-port or a source port in --server (serv->sfd)
++are not connected, so send() fails with EDESTADDRREQ, and every query
++to such a server is answered with
++
++  status: REFUSED
++  EDE: 23 (Network Error)
++
++and logged as "config error is REFUSED (EDE: network error)".
++
++Keep sendto() for these sockets. Random sockets are still connected
++to their server.
++
++Tested with a local upstream: with --query-port and
++--server=...@<address>#<port>, master answers REFUSED and this change
++answers. --min-port/--max-port and --server=...@<address>, which
++6aee2a4 fixed, answer either way.
++
++Signed-off-by: DL6ER <dl6er@dl6er.de>
++---
++ src/dnsmasq.h |  2 ++
++ src/forward.c | 20 ++++++++++++++++----
++ src/loop.c    |  2 +-
++ 3 files changed, 19 insertions(+), 5 deletions(-)
++
++--- a/src/dnsmasq.h
+++++ b/src/dnsmasq.h
++@@ -1592,6 +1592,8 @@ int send_from(int fd, int nowild, char *
++ 	       union mysockaddr *to, union all_addr *source,
++ 	       unsigned int iface);
++ void resend_query(void);
+++ssize_t server_send(struct server *server, int fd,
+++		    const void *header, size_t plen);
++ int allocate_rfd(struct randfd_list **fdlp, struct server *serv);
++ void free_rfds(struct randfd_list **fdlp);
++ int fast_retry(time_t now);
++--- a/src/forward.c
+++++ b/src/forward.c
++@@ -134,6 +134,18 @@ static void log_query_mysockaddr(unsigne
++     }
++ }
++ 
+++/* Random sockets are connect()ed by random_sock(), the
+++   shared sockets for a fixed source address or port are not. */
+++ssize_t server_send(struct server *server, int fd,
+++		    const void *header, size_t plen)
+++{
+++  if (server->sfd)
+++    return sendto(fd, header, plen, 0,
+++		  &server->addr.sa, sa_len(&server->addr));
+++
+++  return send(fd, header, plen, 0);
+++}
+++
++ static int domain_no_rebind(char *domain)
++ {
++   struct rebind_domain *rbd;
++@@ -525,8 +537,7 @@ static void forward_query(int udpfd, uni
++ 	  if (option_bool(OPT_CONNTRACK))
++ 	    set_outgoing_mark(forward, fd);
++ #endif
++-	  /* fd is connect()ed by random_sock) */
++-	  if (retry_send(send(fd, (char *)header, plen, 0)))
+++	  if (retry_send(server_send(srv, fd, header, plen)))
++ 	    continue;
++ 	  
++ 	  if (errno == 0)
++@@ -1083,7 +1094,7 @@ static void dnssec_validate(struct frec
++ 		    set_outgoing_mark(orig, fd);
++ #endif
++ 
++-		  while(retry_send(send(fd, (char *)header, nn, 0)));
+++		  while(retry_send(server_send(server, fd, header, nn)));
++ 		  server->queries++;
++ #ifdef HAVE_DUMPFILE
++ 		  dump_packet_udp(DUMP_SEC_QUERY, (void *)header, (size_t)nn, NULL, &server->addr, fd);
++@@ -3317,7 +3328,8 @@ static struct frec *lookup_frec(time_t n
++ void resend_query(void)
++ {
++   if (daemon->srv_save)
++-    while(retry_send(send(daemon->fd_save, (char *)daemon->packet, daemon->packet_len, 0)));
+++    while(retry_send(server_send(daemon->srv_save, daemon->fd_save,
+++				 daemon->packet, daemon->packet_len)));
++ }
++ 
++ /* A server record is going away, remove references to it */
++--- a/src/loop.c
+++++ b/src/loop.c
++@@ -41,7 +41,7 @@ void loop_send_probes(void)
++ 	 if ((fd = allocate_rfd(&rfds, serv)) == -1)
++ 	   continue;
++ 	 
++-	 while (retry_send(send(fd, daemon->packet, len, 0)));
+++	 while (retry_send(server_send(serv, fd, daemon->packet, len)));
++        }
++ 
++    free_rfds(&rfds);
+diff --git a/package/network/services/dnsmasq/patches/026-Check-the-SOA-numeric-fields-against-RDLENGTH.patch b/package/network/services/dnsmasq/patches/026-Check-the-SOA-numeric-fields-against-RDLENGTH.patch
+new file mode 100644
+index 00000000000000..b83adc75b0069e
+--- /dev/null
++++ b/package/network/services/dnsmasq/patches/026-Check-the-SOA-numeric-fields-against-RDLENGTH.patch
+@@ -0,0 +1,37 @@
++From 1f203d273382f9fd00fa9911d5b56dba066bafd0 Mon Sep 17 00:00:00 2001
++From: DL6ER <dl6er@dl6er.de>
++Date: Sat, 5 Dec 2026 21:29:57 +0100
++Subject: [PATCH] Check the SOA's numeric fields against RDLENGTH in
++ find_soa().
++
++035eaa2 ("Fix OOB read in find SOA - attacker-controlled minTTL")
++keeps MNAME and RNAME within RDLENGTH, but the 20 bytes of SERIAL,
++REFRESH, RETRY, EXPIRE and MINIMUM after them are still checked
++against the end of the packet only. An SOA whose RDLENGTH covers just
++the two names thus takes its numbers, MINIMUM included, from the next
++record in the packet. For an NXDOMAIN with such an SOA followed by an
++A record, the answer from the cache carries
++
++    test. 3600 IN SOA ns.test. h.test. 23135348 1702065152 65537 60 311296
++
++made from the bytes of that A record.
++
++Require the numbers to fit within RDLENGTH, too.
++
++Signed-off-by: DL6ER <dl6er@dl6er.de>
++---
++ src/rfc1035.c | 3 ++-
++ 1 file changed, 2 insertions(+), 1 deletion(-)
++
++--- a/src/rfc1035.c
+++++ b/src/rfc1035.c
++@@ -592,7 +592,8 @@ static int find_soa(struct dns_header *h
++ 		    }
++ 		}
++ 
++-	      if (!CHECK_LEN(header, p, qlen, 20))
+++	      if (!CHECK_LEN(header, p, qlen, 20) ||
+++		  (p - psave + 20 > rdlen))
++ 		{
++ 		  if (cache)
++ 		    blockdata_free(addr.rrblock.rrdata);
+diff --git a/package/network/services/dnsmasq/patches/027-Drop-DHCPv6-relay-messages-multiple-encaps.patch b/package/network/services/dnsmasq/patches/027-Drop-DHCPv6-relay-messages-multiple-encaps.patch
+new file mode 100644
+index 00000000000000..8a889a3b96a8e8
+--- /dev/null
++++ b/package/network/services/dnsmasq/patches/027-Drop-DHCPv6-relay-messages-multiple-encaps.patch
+@@ -0,0 +1,54 @@
++From 8c43e4da4c92fab144c04d9805d76cd95bc18fab Mon Sep 17 00:00:00 2001
++From: Simon Kelley <simon@thekelleys.org.uk>
++Date: Sun, 6 Dec 2026 22:27:18 +0000
++Subject: [PATCH] Drop DHCPv6 relay messages which contain multiple
++ encapsulations.
++
++The format of a DHCPv6 relay message can represent multiple
++encapsulated messages, but more than one is both illegal and
++can be used to make mischief. Drop packets with more then one.
++
++Thanks to Oliver Zimmermann for spotting this.
++---
++ src/rfc3315.c | 17 ++++++++++++-----
++ 1 file changed, 12 insertions(+), 5 deletions(-)
++
++--- a/src/rfc3315.c
+++++ b/src/rfc3315.c
++@@ -113,7 +113,7 @@ static int dhcp6_maybe_relay(struct stat
++ {
++   uint8_t *end = inbuff + sz;
++   uint8_t *opts = inbuff + 34;
++-  int msg_type;
+++  int msg_type, i;
++   unsigned char *outmsgtypep;
++   uint8_t *opt;
++   struct dhcp_vendor *vendor;
++@@ -235,16 +235,23 @@ static int dhcp6_maybe_relay(struct stat
++   /* RFC-6939 */
++   if ((opt = opt6_find(opts, end, OPTION6_CLIENT_MAC, 3)))
++     {
++-      if (opt6_len(opt) - 2 > DHCP_CHADDR_MAX) {
++-        return 0;
++-      }
+++      if (opt6_len(opt) - 2 > DHCP_CHADDR_MAX)
+++	return 0;
+++      
++       state->mac_type = opt6_uint(opt, 0, 2);
++       state->mac_len = opt6_len(opt) - 2;
++       memcpy(&state->mac[0], opt6_ptr(opt, 2), state->mac_len);
++     }
+++
+++  /* A relay message can only encapsulate one message. Calling
+++     dhcp6_maybe_relay more than once is unsafe, so we drop
+++     a packet which violates this rule. */
+++  for (i = 0, opt = opt6_first(opts, end); opt; opt = opt6_next(opt, end))
+++    if (opt6_type(opt) == OPTION6_RELAY_MSG && ++i > 1)
+++      return 0;
++   
++   for (opt = opt6_first(opts, end); opt; opt = opt6_next(opt, end))
++-    {
+++    {      
++       /* Don't copy MAC address into reply. */
++       if (opt6_type(opt) != OPTION6_CLIENT_MAC)
++ 	{
+diff --git a/package/network/services/dnsmasq/patches/100-remove-old-runtime-kernel-support.patch b/package/network/services/dnsmasq/patches/100-remove-old-runtime-kernel-support.patch
+index 42441b3660833c..2694ea8784a1cd 100644
+--- a/package/network/services/dnsmasq/patches/100-remove-old-runtime-kernel-support.patch
++++ b/package/network/services/dnsmasq/patches/100-remove-old-runtime-kernel-support.patch
+@@ -35,7 +35,7 @@ Signed-off-by: Kevin Darbyshire-Bryant <ldir@darbyshire-bryant.me.uk>
+  #elif defined(HAVE_BSD_NETWORK)
+    int dhcp_raw_fd, dhcp_icmp_fd, routefd;
+  #endif
+-@@ -1545,9 +1545,6 @@ int read_writev(int fd, struct iovec *io
++@@ -1546,9 +1546,6 @@ int read_writev(int fd, struct iovec *io
+  void close_fds(long max_fd, int spare1, int spare2, int spare3);
+  int wildcard_match(const char* wildcard, const char* match);
+  int wildcard_matchn(const char* wildcard, const char* match, int num);
+diff --git a/package/network/services/dnsmasq/patches/200-ubus_dns.patch b/package/network/services/dnsmasq/patches/200-ubus_dns.patch
+index e21416a7028ef1..ecfa75e3f7b07a 100644
+--- a/package/network/services/dnsmasq/patches/200-ubus_dns.patch
++++ b/package/network/services/dnsmasq/patches/200-ubus_dns.patch
+@@ -1,6 +1,6 @@
+ --- a/src/dnsmasq.c
+ +++ b/src/dnsmasq.c
+-@@ -2197,6 +2197,10 @@ static void do_tcp_connection(struct lis
++@@ -2208,6 +2208,10 @@ static void do_tcp_connection(struct lis
+        daemon->pipe_to_parent = pipefd[1];
+      }
+  
+@@ -13,7 +13,7 @@
+       Reset that here. */
+ --- a/src/dnsmasq.h
+ +++ b/src/dnsmasq.h
+-@@ -1748,14 +1748,26 @@ void emit_dbus_signal(int action, struct
++@@ -1751,14 +1751,26 @@ void emit_dbus_signal(int action, struct
+  
+  /* ubus.c */
+  #ifdef HAVE_UBUS
+@@ -42,7 +42,7 @@
+  /* ipset.c */
+ --- a/src/forward.c
+ +++ b/src/forward.c
+-@@ -820,7 +820,7 @@ static size_t process_reply(struct dns_h
++@@ -822,7 +822,7 @@ static size_t process_reply(struct dns_h
+  	  cache_secure = 0;
+  	}
+        
+diff --git a/package/network/services/dnsmasq/patches/300-ubus-add-lease-methods.patch b/package/network/services/dnsmasq/patches/300-ubus-add-lease-methods.patch
+index 653af5d6c4d252..768939689e57b1 100644
+--- a/package/network/services/dnsmasq/patches/300-ubus-add-lease-methods.patch
++++ b/package/network/services/dnsmasq/patches/300-ubus-add-lease-methods.patch
+@@ -13,7 +13,7 @@ Signed-off-by: Pierre Gaufillet <pierre.gaufillet@bergamote.eu>
+ ---
+ --- a/src/dnsmasq.h
+ +++ b/src/dnsmasq.h
+-@@ -1641,6 +1641,7 @@ char *host_from_dns(struct in_addr addr)
++@@ -1644,6 +1644,7 @@ char *host_from_dns(struct in_addr addr)
+  
+  /* lease.c */
+  #ifdef HAVE_DHCP

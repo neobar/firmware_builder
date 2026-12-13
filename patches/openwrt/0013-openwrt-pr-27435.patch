@@ -1,0 +1,46 @@
+From: OpenWrt PR #27435
+Subject: [PATCH] base-files: refuse a legacy-sdcard image that does not fit the disk
+Source: https://github.com/openwrt/openwrt/pull/27435
+
+An image with a different partition layout is written whole. If the disk
+is smaller, dd stops at its end and the upgrade continues with the last
+partition behind the end of the disk. Compare the end of the last
+partition with the disk size and refuse the image if it does not fit.
+
+diff --git a/package/base-files/files/lib/upgrade/legacy-sdcard.sh b/package/base-files/files/lib/upgrade/legacy-sdcard.sh
+index 09d996b8c56ebf..5b32143ccddb2d 100644
+--- a/package/base-files/files/lib/upgrade/legacy-sdcard.sh
++++ b/package/base-files/files/lib/upgrade/legacy-sdcard.sh
+@@ -17,7 +17,8 @@ legacy_sdcard_extra_partitions() {
+ 
+ legacy_sdcard_check_image() {
+ 	local file="$1"
+-	local diskdev diff extra
++	local diskdev diff extra part start size have
++	local need=0
+ 
+ 	export_bootdevice && export_partdevice diskdev 0 || {
+ 		v "Unable to determine upgrade device"
+@@ -30,8 +31,22 @@ legacy_sdcard_check_image() {
+ 	diff="$(grep -F -x -v -f /tmp/partmap.bootdisk /tmp/partmap.image)"
+ 	extra="$(legacy_sdcard_extra_partitions)"
+ 
++	# sectors of 512 bytes, as in the partition table of the image
++	while read part start size; do
++		[ "$((start + size))" -gt "$need" ] && need="$((start + size))"
++	done < /tmp/partmap.image
++	have="$(cat "/sys/class/block/$diskdev/size" 2>/dev/null)"
++
+ 	rm -f /tmp/partmap.bootdisk /tmp/partmap.image
+ 
++	# A partition which ends behind the end of the disk gets cut off
++	# when the image is written.
++	if [ -n "$have" ] && [ "$need" -gt "$have" ]; then
++		echo "The image does not fit on /dev/$diskdev: its partitions need $need" >&2
++		echo "sectors, the disk has $have." >&2
++		return 74
++	fi
++
+ 	# Writing the full image erases the extra partitions, so
+ 	# legacy_sdcard_do_upgrade refuses that without sysupgrade -p. Report
+ 	# it here already when sysupgrade itself runs the check, and return 74
