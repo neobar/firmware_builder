@@ -90,16 +90,11 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
 - [OpenWrt PR #27405](https://github.com/openwrt/openwrt/pull/27405)：MT7996 的 NPU
   固件会清零 `0xe000` 字节的 `tx-bufid` 保留区，而 DTS 只保留 `0x6800`，启动时覆写
   `npu_ba` 的前 `0x7800` 字节。把该区扩到 `0xe000` 并把 `npu_ba` 移到 `0x90c0e000`。
-- [OpenWrt PR #27406](https://github.com/openwrt/openwrt/pull/27406)：回移 EIP-93 的
-  `ebc(des-eip93)` 拼写修正（backport `934`），EIP93 已由 XR1710G 补丁启用。
 - [OpenWrt PR #27408](https://github.com/openwrt/openwrt/pull/27408)：RTL826x 改用
   `RTL_PHYSR` 报告协商速率，修铜口降速与 `master_slave_state` 残留（pending `745`）。
-- [OpenWrt PR #27407](https://github.com/openwrt/openwrt/pull/27407)：没有
-  `fw_env.config` 时 `fw_loadenv` 静默退出，消掉启动期的误导性报错。
 - [OpenWrt PR #27404](https://github.com/openwrt/openwrt/pull/27404)：`AP_VLAN` 的
   forward-path 查找改用 `sta_info_get()` 限定归属，避免把硬件卸载转发路径挂到别的
   虚拟接口（mac80211 `611`）。
-
 - [OpenWrt PR #27439](https://github.com/openwrt/openwrt/pull/27439)：为 dnsmasq 2.93
   补齐上游 `016`–`027` 共 12 个安全补丁（已随 openwrt 源码合入，仅 ImmortalWrt 副本
   仍需保留），修 DNSSEC 证明越界、SOA 数值字段未按
