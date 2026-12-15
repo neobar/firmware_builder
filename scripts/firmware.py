@@ -16,7 +16,7 @@ RE_CS_08_POLICY = json.loads((ROOT / 'configs/re-cs-08-packages.json').read_text
 # only fits one fork goes into a directory listed for that fork alone.
 COMMON_PATCH_DIRS = {
     'openwrt/openwrt': ('openwrt',),
-    'immortalwrt/immortalwrt': ('immortalwrt',),
+    'immortalwrt/immortalwrt': ('immortalwrt', 'immortalwrt-only'),
     'VIKINGYFY/immortalwrt': ('immortalwrt',),
 }
 

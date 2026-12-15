@@ -1,0 +1,24 @@
+From: OpenWrt upstream commit (merged into immortalwrt)
+Subject: [PATCH] uboot-rockchip: default UBOOT_IMAGE to u-boot-rockchip.bin
+
+The immortalwrt merge brought Build/InstallDev's UBOOT_IMAGE branch from
+OpenWrt, but its U-Boot/Default did not get the
+  UBOOT_IMAGE:=u-boot-rockchip.bin
+line that OpenWrt sets there. U-Boot/Init in include/u-boot.mk still
+defaults UBOOT_IMAGE to u-boot.bin, so rockchip boards with a TPL install
+u-boot.bin to STAGING_DIR_IMAGE instead of u-boot-rockchip.bin. The image
+recipe then fails:
+  dd: failed to open '.../photonicat-rk3568-u-boot-rockchip.bin'
+
+Set the same default OpenWrt uses for its rockchip boards.
+
+--- a/package/boot/uboot-rockchip/Makefile
++++ b/package/boot/uboot-rockchip/Makefile
+@@ -19,6 +19,7 @@ include ../arm-trusted-firmware-rockchip/atf-version.mk
+ 
+ define U-Boot/Default
+   BUILD_TARGET:=rockchip
++  UBOOT_IMAGE:=u-boot-rockchip.bin
+   UENV:=default
+   HIDDEN:=1
+ endef

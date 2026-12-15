@@ -51,7 +51,7 @@ RE-CS-08 默认列表中的虚拟包 `nftables` 由 firewall4 需要的 `nftable
 只有包清单和内核修复检查都通过时，产物名称才以 `verified` 结尾，构建也才报告成功。
 
 支持手动触发；向 main 提交 workflow、设备定义、脚本或补丁变更时，自动构建全部设备。运行不需要额外 secrets，workflow 只申请 `contents: read`。
-以 `[re-cs-08]`、`[bpi-r4-pro-8x]`、`[xr1710g]` 或 `[zbt-z8803be]` 开头的提交只构建对应设备，各自使用独立并发组。
+以 `[re-cs-08]`、`[bpi-r4-pro-8x]`、`[xr1710g]`、`[zbt-z8803be]` 或 `[photonicat]` 开头的提交只构建对应设备，各自使用独立并发组。
 以 `[openwrt]` 开头的提交只构建使用 `openwrt/openwrt` 的设备。
 固件产物包含 profile 对应镜像、可用的启动文件、manifest 和 sha256sums；不上传 packages 子目录。
 
@@ -99,6 +99,10 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
   最后一个分区落在磁盘之外导致系统无法启动。rockchip 带有 `legacy-sdcard` feature，
   Photonicat 走该路径，因此两个 fork 都应用。
 
+- ImmortalWrt 的 `uboot-rockchip`：合并 OpenWrt 后 `Build/InstallDev` 改用
+  `UBOOT_IMAGE` 分支，但 `U-Boot/Default` 缺 `UBOOT_IMAGE:=u-boot-rockchip.bin`，
+  导致 TPL 板把 `u-boot.bin` 装进 staging，镜像构建报
+  `photonicat-rk3568-u-boot-rockchip.bin` 不存在。补上该默认值（与 OpenWrt 一致）。
 源码提交固定在 `devices.json`，设备支持和内核补丁不会跟随分支静默漂移。
 Feeds 按源码中的 `feeds.conf.default` 更新，实际 feed 提交记录在 `source-versions.txt`。
 因此源码固定，但不同日期的 feeds 可能不同；本配置不承诺二进制可复现。
