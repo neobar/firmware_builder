@@ -98,7 +98,14 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
   并返回 74（`--force` 无法覆盖），避免 `dd` 在磁盘末尾截断后仍继续升级、
   最后一个分区落在磁盘之外导致系统无法启动。rockchip 带有 `legacy-sdcard` feature，
   Photonicat 走该路径，因此两个 fork 都应用。
-
+- [OpenWrt PR #27552](https://github.com/openwrt/openwrt/pull/27552)：bridge 把 bridger
+  用 `NTF_USE` 刷新的 FDB 条目按学习帧处理，不再标记 `BR_FDB_ADDED_BY_USER`，避免
+  `br_switchdev_fdb_notifies()` 跳过通知、驱动在客户端漫游后仍把地址留在旧端口直到
+  老化（最长约 5 分钟）；无 VLAN 过滤时也不再为端口的所有 VLAN 建条目。新增 pending
+  `646`。ZBT 是唯一使用 bridger 的设备。
+- [OpenWrt PR #27529](https://github.com/openwrt/openwrt/pull/27529)：`nand_upgrade_tar()`
+  对 MTD/UBI 的失效、擦除和写入失败立即返回错误，不再在写入失败时返回成功并走成功
+  升级路径。影响走 NAND/UBI tar 升级的设备。
 - ImmortalWrt 的 `uboot-rockchip`：合并 OpenWrt 后 `Build/InstallDev` 改用
   `UBOOT_IMAGE` 分支，但 `U-Boot/Default` 缺 `UBOOT_IMAGE:=u-boot-rockchip.bin`，
   导致 TPL 板把 `u-boot.bin` 装进 staging，镜像构建报
