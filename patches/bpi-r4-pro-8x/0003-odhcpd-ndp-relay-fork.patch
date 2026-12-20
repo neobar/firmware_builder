@@ -11,11 +11,11 @@ index c5809e99..13cf02ab 100644
 -PKG_MIRROR_HASH:=b40de0c6d0f53f5ed22a3b6c9db404b78e5b5f5f7e962e6178c747d8ab203b97
 -PKG_SOURCE_DATE:=2026-12-06
 -PKG_SOURCE_VERSION:=2ff11d6b41d2bd53e6d5a2336694438e9b0e33a0
-+PKG_VERSION:=2026.12.20~d626353f
++PKG_VERSION:=2026.12.20~dd05b9cd
 +PKG_SOURCE:=odhcpd-$(PKG_VERSION).tar.gz
-+PKG_SOURCE_URL:=https://github.com/neobar/odhcpd/archive/d626353f4d26ab628a3cc75b738bf6fec98534d1.tar.gz?
-+PKG_HASH:=0d12f1e727d73e45675cdeabc85f485652f451e654c09b1264039554303c6e54
-+TAR_OPTIONS+= --transform 's,^odhcpd-d626353f4d26ab628a3cc75b738bf6fec98534d1,odhcpd-$(PKG_VERSION),'
++PKG_SOURCE_URL:=https://github.com/neobar/odhcpd/archive/dd05b9cd04020dce7fd924429db31b35a0571cbf.tar.gz?
++PKG_HASH:=dcbdc59b56d59e18d8c5f00692a02913c79986a59e780e4bf95c9335ebe88f9b
++TAR_OPTIONS+= --transform 's,^odhcpd-dd05b9cd04020dce7fd924429db31b35a0571cbf,odhcpd-$(PKG_VERSION),'
  
  PKG_MAINTAINER:=Álvaro Fernández Rojas <noltari@gmail.com>
  PKG_LICENSE:=GPL-2.0
