@@ -112,6 +112,11 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
   `patches/bpi-r4-pro-8x/0003-odhcpd-ndp-relay-fork.patch` 把包源改为该提交的 GitHub
   归档并调整归档顶层目录名；该分支在 NDP relay 中增加探测限速、客户端验证、网关发现与
   只创建式修复（均为可选配置，默认关闭）。其他设备仍使用 OpenWrt 自带的 odhcpd。
+  上游更新由 [odhcpd fork 的 Sync upstream odhcpd 工作流](https://github.com/neobar/odhcpd/blob/master/.github/workflows/sync-upstream.yml)
+  每日检查，合并和测试通过后开 PR，冲突或构建失败时开 issue；
+  `ndp-relay/日期` 标签记录每次同步。本仓库的 `Watch custom odhcpd` 工作流每日比较
+  分支头并开 PR 更新固定点，`scripts/odhcpd_pin.py --check` 在单元测试中校验版本、
+  归档 URL、哈希、归档目录变换与 README 是否一致。
 - ImmortalWrt 的 `uboot-rockchip`：合并 OpenWrt 后 `Build/InstallDev` 改用
   `UBOOT_IMAGE` 分支，但 `U-Boot/Default` 缺 `UBOOT_IMAGE:=u-boot-rockchip.bin`，
   导致 TPL 板把 `u-boot.bin` 装进 staging，镜像构建报

@@ -1,0 +1,67 @@
+name: Watch custom odhcpd
+
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: watch-odhcpd
+  cancel-in-progress: false
+
+jobs:
+  update-pin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate the current pin
+        run: python3 scripts/odhcpd_pin.py --check
+
+      - name: Compare with the custom branch head
+        id: remote
+        run: |
+          pinned=$(python3 scripts/odhcpd_pin.py --print-sha)
+          head=$(git ls-remote https://github.com/neobar/odhcpd.git refs/heads/codex/ndp-relay | cut -f1)
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          if [ "$pinned" = "$head" ]; then
+            echo "stale=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Update the pin
+        if: steps.remote.outputs.stale == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/odhcpd_pin.py --update
+
+      - name: Open or update the pull request
+        if: steps.remote.outputs.stale == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.remote.outputs.head }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          branch=odhcpd-pin
+          git switch -C "$branch"
+          git add README.md patches/bpi-r4-pro-8x/0003-odhcpd-ndp-relay-fork.patch
+          if git diff --cached --quiet; then
+            echo "No pin change to commit."
+            exit 0
+          fi
+          git commit -m "[bpi-r4-pro-8x] Update the custom odhcpd to ${HEAD_SHA:0:8}"
+          git push --force origin "$branch"
+          title="[bpi-r4-pro-8x] Update the custom odhcpd to ${HEAD_SHA:0:8}"
+          body="Update the pinned custom odhcpd archive to ${HEAD_SHA}. The package version, archive URL, sha256, archive directory transform and README.md are updated together."
+          existing=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number')
+          if [ -z "$existing" ]; then
+            gh pr create --head "$branch" --base main --title "$title" --body "$body"
+          else
+            gh pr edit "$existing" --title "$title" --body "$body"
+          fi
