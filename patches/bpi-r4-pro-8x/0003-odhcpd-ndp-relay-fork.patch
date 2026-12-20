@@ -13,7 +13,7 @@ index c5809e99..13cf02ab 100644
 -PKG_SOURCE_VERSION:=2ff11d6b41d2bd53e6d5a2336694438e9b0e33a0
 +PKG_VERSION:=2026.12.20~d626353f
 +PKG_SOURCE:=odhcpd-$(PKG_VERSION).tar.gz
-+PKG_SOURCE_URL:=https://github.com/neobar/odhcpd/archive/d626353f4d26ab628a3cc75b738bf6fec98534d1.tar.gz
++PKG_SOURCE_URL:=https://github.com/neobar/odhcpd/archive/d626353f4d26ab628a3cc75b738bf6fec98534d1.tar.gz?
 +PKG_HASH:=0d12f1e727d73e45675cdeabc85f485652f451e654c09b1264039554303c6e54
 +TAR_OPTIONS+= --transform 's,^odhcpd-d626353f4d26ab628a3cc75b738bf6fec98534d1,odhcpd-$(PKG_VERSION),'
  
