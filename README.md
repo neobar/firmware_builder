@@ -106,6 +106,12 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
 - [OpenWrt PR #27529](https://github.com/openwrt/openwrt/pull/27529)：`nand_upgrade_tar()`
   对 MTD/UBI 的失效、擦除和写入失败立即返回错误，不再在写入失败时返回成功并走成功
   升级路径。影响走 NAND/UBI tar 升级的设备。
+- BPI-R4 Pro 8X 的 odhcpd 改用
+  [neobar/odhcpd 的 codex/ndp-relay 分支](https://github.com/neobar/odhcpd/tree/codex/ndp-relay)
+  （固定提交 `d626353f`）。设备补丁
+  `patches/bpi-r4-pro-8x/0003-odhcpd-ndp-relay-fork.patch` 把包源改为该提交的 GitHub
+  归档并调整归档顶层目录名；该分支在 NDP relay 中增加探测限速、客户端验证、网关发现与
+  只创建式修复（均为可选配置，默认关闭）。其他设备仍使用 OpenWrt 自带的 odhcpd。
 - ImmortalWrt 的 `uboot-rockchip`：合并 OpenWrt 后 `Build/InstallDev` 改用
   `UBOOT_IMAGE` 分支，但 `U-Boot/Default` 缺 `UBOOT_IMAGE:=u-boot-rockchip.bin`，
   导致 TPL 板把 `u-boot.bin` 装进 staging，镜像构建报
