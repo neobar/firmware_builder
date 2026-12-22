@@ -48,7 +48,18 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          branch=odhcpd-pin
+          title="[bpi-r4-pro-8x] Update the custom odhcpd to ${HEAD_SHA:0:8}"
+          prefix="odhcpd-pin-${HEAD_SHA:0:8}"
+          info=$(gh pr list --state open --base main --json number,title,headRefName | jq -r \
+            --arg title "$title" --arg prefix "$prefix" \
+            '.[] | select(.title == $title or (.headRefName | startswith($prefix))) | "\(.number) \(.headRefName)"' |
+            head -1)
+          existing=${info%% *}
+          if [ -n "$existing" ]; then
+            branch=${info#* }
+          else
+            branch="${prefix}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          fi
           git switch -C "$branch"
           git add README.md patches/bpi-r4-pro-8x/0003-odhcpd-ndp-relay-fork.patch
           if git diff --cached --quiet; then
@@ -57,9 +68,7 @@ jobs:
           fi
           git commit -m "[bpi-r4-pro-8x] Update the custom odhcpd to ${HEAD_SHA:0:8}"
           git push --force origin "$branch"
-          title="[bpi-r4-pro-8x] Update the custom odhcpd to ${HEAD_SHA:0:8}"
           body="Update the pinned custom odhcpd archive to ${HEAD_SHA}. The package version, archive URL, sha256, archive directory transform and README.md are updated together."
-          existing=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number')
           if [ -z "$existing" ]; then
             gh pr create --head "$branch" --base main --title "$title" --body "$body"
           else
