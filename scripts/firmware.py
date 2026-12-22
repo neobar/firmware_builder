@@ -16,6 +16,7 @@ RE_CS_08_POLICY = json.loads((ROOT / 'configs/re-cs-08-packages.json').read_text
 # only fits one fork goes into a directory listed for that fork alone.
 COMMON_PATCH_DIRS = {
     'openwrt/openwrt': ('openwrt',),
+    'graysky2/openwrt': ('openwrt', 'openwrt-7.3'),
     'immortalwrt/immortalwrt': ('immortalwrt', 'immortalwrt-only'),
     'VIKINGYFY/immortalwrt': ('immortalwrt',),
 }
@@ -84,7 +85,12 @@ def prepare(device):
     target = DEVICES[device]['target']
     makefile = Path(f'target/linux/{target}/Makefile').read_text()
     assert re.search(r'KERNEL_PATCHVER\s*:?=\s*6\.18\b', makefile), 'Revalidate patch for changed kernel'
-    destination = Path('target/linux/generic/pending-6.18')
+    if DEVICES[device].get('testing_kernel'):
+        assert re.search(r'KERNEL_TESTING_PATCHVER\s*:?=\s*7\.3\b', makefile), (
+            'Revalidate testing kernel patch set')
+        destination = Path('target/linux/generic/pending-7.3')
+    else:
+        destination = Path('target/linux/generic/pending-6.18')
     assert destination.is_dir()
     for patch in (ROOT / 'patches/kernel').glob('*.patch'):
         shutil.copy2(patch, destination / patch.name)
@@ -170,6 +176,8 @@ def configure(device):
              f'CONFIG_TARGET_{d["target"]}_{d["subtarget"]}_DEVICE_{d["profile"]}=y',
              'CONFIG_TARGET_ROOTFS_SQUASHFS=y', 'CONFIG_TARGET_ROOTFS_INITRAMFS=y',
              '# CONFIG_ALL_KMODS is not set', '# CONFIG_ALL_NONSHARED is not set']
+    if d.get('testing_kernel'):
+        lines.append('CONFIG_TESTING_KERNEL=y')
     lines += [f'CONFIG_PACKAGE_{p}=y' for p in required_packages(device)]
     lines += [f'# CONFIG_PACKAGE_{p} is not set' for p in d.get('excluded_packages', ())]
     Path('.config').write_text('\n'.join(lines) + '\n')
@@ -193,6 +201,8 @@ def configure(device):
         defconfig()
     config = Path('.config').read_text()
     assert f'CONFIG_TARGET_{d["target"]}_{d["subtarget"]}_DEVICE_{d["profile"]}=y' in config
+    if d.get('testing_kernel'):
+        assert 'CONFIG_TESTING_KERNEL=y' in config, 'Testing kernel was not enabled'
     for package in required_packages(device):
         assert f'CONFIG_PACKAGE_{package}=y' in config, f'Missing built-in package: {package}'
     assert not (excluded := selected().intersection(d.get('excluded_packages', ()))), (
@@ -214,6 +224,9 @@ def verify(device):
     assert manifests, 'No installed package manifest found'
     for manifest in manifests:
         packages = manifest_packages(manifest)
+        if d.get('testing_kernel'):
+            assert re.search(r'^kernel - 7\.3\.', manifest.read_text(), re.M), (
+                f'{manifest}: kernel is not 7.3')
         assert not (missing := set(required_packages(device)) - packages), f'{manifest}: missing {missing}'
         assert not (excluded := packages.intersection(d.get('excluded_packages', ()))), (
             f'{manifest}: excluded packages present: {sorted(excluded)}')

@@ -56,7 +56,7 @@ jobs:
               selected = devices
           elif choice == 'openwrt':
               selected = {device: config for device, config in devices.items()
-                          if config['repository'] == 'openwrt/openwrt'}
+                          if config['repository'] in ('openwrt/openwrt', 'graysky2/openwrt')}
           else:
               selected = {choice: devices[choice]}
           matrix = {'include': [dict(device=k, **v) for k, v in selected.items()]}

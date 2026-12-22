@@ -1,18 +1,20 @@
 {
   "bpi-r4-pro-8x": {
-    "repository": "openwrt/openwrt",
-    "revision": "b6a410b660466ea4290ae434a2c08e35ba443c57",
+    "repository": "graysky2/openwrt",
+    "revision": "1122669f4863998d6ac5ba6c600e3b3891a16c5f",
     "target": "mediatek",
     "subtarget": "filogic",
     "profile": "bananapi_bpi-r4-pro-8x",
+    "testing_kernel": true,
     "no_wifi": true
   },
   "zbt-z8803be": {
-    "repository": "openwrt/openwrt",
-    "revision": "b6a410b660466ea4290ae434a2c08e35ba443c57",
+    "repository": "graysky2/openwrt",
+    "revision": "1122669f4863998d6ac5ba6c600e3b3891a16c5f",
     "target": "mediatek",
     "subtarget": "filogic",
     "profile": "zbtlink_zbt-z8803be",
+    "testing_kernel": true,
     "no_wifi": false,
     "required_packages": [
       "bridger",
@@ -37,11 +39,12 @@
     ]
   },
   "cudy-tr3000": {
-    "repository": "openwrt/openwrt",
-    "revision": "b6a410b660466ea4290ae434a2c08e35ba443c57",
+    "repository": "graysky2/openwrt",
+    "revision": "1122669f4863998d6ac5ba6c600e3b3891a16c5f",
     "target": "mediatek",
     "subtarget": "filogic",
     "profile": "cudy_tr3000-v1-ubootmod",
+    "testing_kernel": true,
     "no_wifi": false,
     "required_packages": [
       "wpad-mbedtls"

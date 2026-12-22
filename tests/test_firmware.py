@@ -71,6 +71,22 @@ class ManifestChecks(unittest.TestCase):
         self.write_manifest({'libexample2-3', 'kmod-example99'})
         self.assertEqual(firmware.manifest_packages(self.manifest), {'libexample2', 'kmod-example99'})
 
+    def test_testing_kernel_requires_7_3_in_manifest(self):
+        directory = Path('bin/targets/mediatek/filogic')
+        directory.mkdir(parents=True)
+        (directory / 'profiles.json').write_text(json.dumps({'profiles': {
+            'cudy_tr3000-v1-ubootmod': {'images': [{'name': 'test-sysupgrade.itb'}]}}}))
+        (directory / 'test-sysupgrade.itb').write_bytes(b'fixture')
+        packages = ('kmod-nft-tproxy', 'kmod-nft-socket', 'openssh-sftp-server',
+                    'kmod-nft-bridge', 'kmod-tun', 'luci', 'wpad-mbedtls')
+        manifest = directory / 'test.manifest'
+        body = ''.join(f'{name} - 1.0-r1\n' for name in packages)
+        manifest.write_text('kernel - 7.3.10~abcdef12-r1\n' + body)
+        firmware.verify('cudy-tr3000')
+        manifest.write_text('kernel - 6.18.68~abcdef12-r1\n' + body)
+        with self.assertRaisesRegex(AssertionError, 'kernel is not 7.3'):
+            firmware.verify('cudy-tr3000')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -4,14 +4,18 @@
 
 | Actions 选项 | 源码 | Target / Subtarget | 设备 Profile |
 | --- | --- | --- | --- |
-| bpi-r4-pro-8x | openwrt/openwrt | mediatek/filogic | bananapi_bpi-r4-pro-8x |
-| zbt-z8803be | openwrt/openwrt | mediatek/filogic | zbtlink_zbt-z8803be |
+| bpi-r4-pro-8x | graysky2/openwrt，kernel-7.3-mediatek 分支（testing kernel 7.3） | mediatek/filogic | bananapi_bpi-r4-pro-8x |
+| zbt-z8803be | graysky2/openwrt，kernel-7.3-mediatek 分支（testing kernel 7.3） | mediatek/filogic | zbtlink_zbt-z8803be |
 | gemtek-xr1710g | openwrt/openwrt | airoha/an7581 | gemtek_xr1710g-ubi |
 | jdcloud-re-cs-08 | VIKINGYFY/immortalwrt，owrt 分支 | qualcommbe/ipq53xx | jdcloud_re-cs-08 |
-| cudy-tr3000 | openwrt/openwrt | mediatek/filogic | cudy_tr3000-v1-ubootmod |
+| cudy-tr3000 | graysky2/openwrt，kernel-7.3-mediatek 分支（testing kernel 7.3） | mediatek/filogic | cudy_tr3000-v1-ubootmod |
 | ariaboard-photonicat | immortalwrt/immortalwrt，master 分支 | rockchip/armv8 | ariaboard_photonicat |
 
 Cudy TR3000 v1 使用 OpenWrt U-Boot 的 UBI 分区布局，升级镜像为 `sysupgrade.itb`。Photonicat 使用 RK3568 的一代机型配置，额外内置 `kmod-ath11k-pci`、`ath11k-firmware-wcn6855` 和 `luci-proto-modemmanager`。
+BPi-R4 Pro 8X、ZBT Z8803BE 和 Cudy TR3000 固定到 graysky2/openwrt 的
+`kernel-7.3-mediatek` 分支（`devices.json` 中记录具体提交），并通过
+`CONFIG_TESTING_KERNEL=y` 为 mediatek 启用 Linux 7.3 testing kernel；
+Gemtek XR1710G 仍使用 openwrt/openwrt 的 6.18 内核。
 
 所有镜像均要求内置 `kmod-nft-tproxy`、`kmod-nft-socket`、`openssh-sftp-server`、`kmod-nft-bridge`、`kmod-tun`、`luci`。
 ZBT Z8803BE 额外内置 `bridger`。
@@ -52,7 +56,7 @@ RE-CS-08 默认列表中的虚拟包 `nftables` 由 firewall4 需要的 `nftable
 
 支持手动触发；向 main 提交 workflow、设备定义、脚本或补丁变更时，自动构建全部设备。运行不需要额外 secrets，workflow 只申请 `contents: read`。
 以 `[re-cs-08]`、`[bpi-r4-pro-8x]`、`[xr1710g]`、`[zbt-z8803be]` 或 `[photonicat]` 开头的提交只构建对应设备，各自使用独立并发组。
-以 `[openwrt]` 开头的提交只构建使用 `openwrt/openwrt` 的设备。
+以 `[openwrt]` 开头的提交构建使用 OpenWrt 源码的设备（`openwrt/openwrt` 和 `graysky2/openwrt`）。
 固件产物包含 profile 对应镜像、可用的启动文件、manifest 和 sha256sums；不上传 packages 子目录。
 
 ZBT Z8803BE 是唯一内置 `bridger` 的设备，`bridger` 依赖 `bpf-headers`，进而需要
@@ -66,7 +70,10 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
 ## 源码与补丁
 
 源码准备阶段先按仓库应用公共补丁，再应用设备目录的补丁。`patches/openwrt/` 用于
-`openwrt/openwrt`，两个 ImmortalWrt 仓库共用 `patches/immortalwrt/`。
+`openwrt/openwrt` 以及 `graysky2/openwrt`，`patches/openwrt-7.3/` 只用于
+`graysky2/openwrt` 的 7.3 内核补丁；两个 ImmortalWrt 仓库共用 `patches/immortalwrt/`。
+`patches/kernel/` 中的补丁按设备的 `testing_kernel` 标志复制到
+`target/linux/generic/pending-6.18` 或 `target/linux/generic/pending-7.3`。
 
 - 两个 ImmortalWrt 仓库的 libffi 3.8.0 开发文件安装规则与同版本 OpenWrt 一致，不再从
   旧 target 子目录复制内部头文件 `fficonfig.h`；保留正常安装的 `ffi.h`、`ffitarget.h`
@@ -76,8 +83,9 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
   `__mtk_ppe_check_skb()` 把条目重绑到同桶另一槽时，旧槽会继续在硬件转发而无人记录，
   teardown 只清理 `entry->hash` 指向的槽，导致该方向流量被丢弃且长时间 UDP（如
   WireGuard）无法自愈。补丁在重绑时作废旧槽，并在 teardown 清理桶内所有同五元组的
-  已绑定槽。新增 pending 补丁 `736-07`，并同步调整 `797-01`、`797-02`、`967-43`、
-  `967-44`、`967-53`。只影响 MT798x 的 PPE，其他 target 不受影响。
+  已绑定槽。6.18 侧新增 pending 补丁 `736-07` 并同步调整 `797-01`、`797-02`、`967-43`、
+  `967-44`、`967-53`；7.3 侧由 `patches/openwrt-7.3/0001-openwrt-pr-27361.patch`
+  新增 `pending-7.3/736-07`。只影响 MT798x 的 PPE，其他 target 不受影响。
 - AN7581 以太网 PCS 系列（[#27409](https://github.com/openwrt/openwrt/pull/27409)–
   [#27413](https://github.com/openwrt/openwrt/pull/27413)，新增 `620`–`628`）：
   修正 2 口控制器的 AN restart 互相干扰、2-lane TXPLL TCL 字段偏移、强制 10M 的
@@ -89,7 +97,8 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
   固件会清零 `0xe000` 字节的 `tx-bufid` 保留区，而 DTS 只保留 `0x6800`，启动时覆写
   `npu_ba` 的前 `0x7800` 字节。把该区扩到 `0xe000` 并把 `npu_ba` 移到 `0x90c0e000`。
 - [OpenWrt PR #27408](https://github.com/openwrt/openwrt/pull/27408)：RTL826x 改用
-  `RTL_PHYSR` 报告协商速率，修铜口降速与 `master_slave_state` 残留（pending `745`）。
+  `RTL_PHYSR` 报告协商速率，修铜口降速与 `master_slave_state` 残留（6.18 为 pending
+  `745`；7.3 为 `patches/openwrt-7.3/0005-openwrt-pr-27408.patch` 添加的 pending-7.3 `745`）。
 - [OpenWrt PR #27404](https://github.com/openwrt/openwrt/pull/27404)：`AP_VLAN` 的
   forward-path 查找改用 `sta_info_get()` 限定归属，避免把硬件卸载转发路径挂到别的
   虚拟接口（mac80211 `611`）。
@@ -101,8 +110,9 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
 - [OpenWrt PR #27552](https://github.com/openwrt/openwrt/pull/27552)：bridge 把 bridger
   用 `NTF_USE` 刷新的 FDB 条目按学习帧处理，不再标记 `BR_FDB_ADDED_BY_USER`，避免
   `br_switchdev_fdb_notifies()` 跳过通知、驱动在客户端漫游后仍把地址留在旧端口直到
-  老化（最长约 5 分钟）；无 VLAN 过滤时也不再为端口的所有 VLAN 建条目。新增 pending
-  `646`。ZBT 是唯一使用 bridger 的设备。
+  老化（最长约 5 分钟）；无 VLAN 过滤时也不再为端口的所有 VLAN 建条目。6.18 侧新增
+  pending `646`，7.3 侧由 `patches/openwrt-7.3/0014-openwrt-pr-27552.patch` 添加；
+  ZBT 是唯一使用 bridger 的设备。
 - [OpenWrt PR #27529](https://github.com/openwrt/openwrt/pull/27529)：`nand_upgrade_tar()`
   对 MTD/UBI 的失效、擦除和写入失败立即返回错误，不再在写入失败时返回成功并走成功
   升级路径。影响走 NAND/UBI tar 升级的设备。
@@ -145,6 +155,7 @@ BPi-R4 Pro 8X 和 ZBT Z8803BE 使用 MT7988 的 Cortex-A73 核心，应用
 [OpenWrt PR #27102](https://github.com/openwrt/openwrt/pull/27102) 的
 `CONFIG_ARM64_ERRATUM_858921` 和 `CONFIG_ARM_ARCH_TIMER_OOL_WORKAROUND`，
 规避 A73 计数器回绕时可能读到偏大值导致的极低概率系统挂死。
+设备补丁同时覆盖 `target/linux/mediatek/filogic/config-6.18` 和 `config-7.3`。
 
 ### XR1710G
 
