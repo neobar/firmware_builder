@@ -4,6 +4,10 @@ on:
   schedule:
     - cron: '23 2 * * *'
   workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/watch-odhcpd.yml
+      - scripts/odhcpd_pin.py
 
 permissions:
   contents: write
