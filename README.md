@@ -116,7 +116,10 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
   每日检查，合并和测试通过后开 PR，冲突或构建失败时开 issue；
   `ndp-relay/日期` 标签记录每次同步。本仓库的 `Watch custom odhcpd` 工作流每日比较
   分支头并开 PR 更新固定点，`scripts/odhcpd_pin.py --check` 在单元测试中校验版本、
-  归档 URL、哈希、归档目录变换与 README 是否一致。
+  归档 URL、哈希、归档目录变换与 README 是否一致。若仓库未允许 GitHub Actions
+  创建 PR，则工作流会记录警告并直接把校验通过的 pin 更新推送到 `main`；
+  要保留 PR 审查，可在仓库的 **Settings → Actions → General** 中启用
+  **Allow GitHub Actions to create and approve pull requests**。
 - ImmortalWrt 的 `uboot-rockchip`：合并 OpenWrt 后 `Build/InstallDev` 改用
   `UBOOT_IMAGE` 分支，但 `U-Boot/Default` 缺 `UBOOT_IMAGE:=u-boot-rockchip.bin`，
   导致 TPL 板把 `u-boot.bin` 装进 staging，镜像构建报

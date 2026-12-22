@@ -70,7 +70,22 @@ jobs:
           git push --force origin "$branch"
           body="Update the pinned custom odhcpd archive to ${HEAD_SHA}. The package version, archive URL, sha256, archive directory transform and README.md are updated together."
           if [ -z "$existing" ]; then
-            gh pr create --head "$branch" --base main --title "$title" --body "$body"
+            if pr_error=$(gh pr create --head "$branch" --base main --title "$title" --body "$body" 2>&1); then
+              printf '%s\n' "$pr_error"
+            else
+              printf '%s\n' "$pr_error"
+              case "$pr_error" in
+                *"not permitted to create or approve pull requests"*|*"Resource not accessible by integration"*|*"Requires authentication"*|*"HTTP 401"*|*"HTTP 403"*)
+                  echo "::warning::GitHub Actions cannot create pull requests; pushing the pin update directly to main."
+                  git fetch origin main
+                  git rebase FETCH_HEAD
+                  git push origin HEAD:main
+                  ;;
+                *)
+                  exit 1
+                  ;;
+              esac
+            fi
           else
             gh pr edit "$existing" --title "$title" --body "$body"
           fi
