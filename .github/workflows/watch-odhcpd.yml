@@ -84,6 +84,7 @@ jobs:
                   git fetch origin main
                   git rebase FETCH_HEAD
                   git push origin HEAD:main
+                  git push origin --delete "$branch" || true
                   ;;
                 *)
                   exit 1
