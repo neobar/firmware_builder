@@ -118,7 +118,7 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
   升级路径。影响走 NAND/UBI tar 升级的设备。
 - BPI-R4 Pro 8X 的 odhcpd 改用
   [neobar/odhcpd 的 codex/ndp-relay 分支](https://github.com/neobar/odhcpd/tree/codex/ndp-relay)
-  （固定提交 `324a9b2b`）。设备补丁
+  （固定提交 `7e600325`）。设备补丁
   `patches/bpi-r4-pro-8x/0003-odhcpd-ndp-relay-fork.patch` 把包源改为该提交的 GitHub
   归档并调整归档顶层目录名；该分支在 NDP relay 中增加探测限速、客户端验证、网关发现与
   只创建式修复（均为可选配置，默认关闭）。其他设备仍使用 OpenWrt 自带的 odhcpd。
