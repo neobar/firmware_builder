@@ -1,0 +1,131 @@
+From: OpenWrt PR #27886
+Subject: [PATCH] generic: 6.18: backport MediaTek Gen3 PCIe PERST# timing fixes
+Source: https://github.com/openwrt/openwrt/pull/27886
+
+Only needed on the 6.18 kernel used by XR1710G; Linux 7.3 already contains
+these upstream fixes.
+
+diff --git a/target/linux/generic/backport-6.18/937-1-v7.2-PCI-mediatek-gen3-Fix-PERST-control-timing-during-sy.patch b/target/linux/generic/backport-6.18/937-1-v7.2-PCI-mediatek-gen3-Fix-PERST-control-timing-during-sy.patch
+new file mode 100644
+index 00000000000000..3812912b19021e
+--- /dev/null
++++ b/target/linux/generic/backport-6.18/937-1-v7.2-PCI-mediatek-gen3-Fix-PERST-control-timing-during-sy.patch
+@@ -0,0 +1,77 @@
++From 22fc8822d14663cad66f2852e7a14f442e1d3ab5 Mon Sep 17 00:00:00 2001
++From: Jian Yang <jian.yang@mediatek.com>
++Date: Mon, 13 Apr 2026 15:13:55 +0800
++Subject: [PATCH] PCI: mediatek-gen3: Fix PERST# control timing during system
++ startup
++
++Some MediaTek chips stop generating REFCLK if the PCIE_PHY_RSTB signal of
++PCIe controller is asserted at the start of mtk_pcie_devices_power_up().
++
++But the driver deasserts PCIE_PHY_RSTB together with PCIE_PE_RSTB signal
++that is used to deassert PERST#. This violates PCIe CEM r6.0, sec 2.11.2,
++which mandates waiting for 100ms (PCIE_T_PVPERL_MS) after power becomes
++stable.
++
++Move the MAC, PHY and BRG reset deassert code above the PCIE_T_PVPERL_MS
++delay and leave the PCIE_PE_RSTB deassertion after the delay.
++
++Add the 10ms delay mentioned in the MediaTek datasheet after asserting
++PCIE_BRG_RSTB and before accessing the PCIE_RST_CTRL_REG register.
++
++Signed-off-by: Jian Yang <jian.yang@mediatek.com>
++[mani: commit log and comments rewording]
++Signed-off-by: Manivannan Sadhasivam <mani@kernel.org>
++Signed-off-by: Bjorn Helgaas <bhelgaas@google.com>
++Link: https://patch.msgid.link/20260413071401.1151-2-jian.yang@mediatek.com
++[ adapted to 6.18: the reset sequence is still in mtk_pcie_startup_port() ]
++---
++  drivers/pci/controller/pcie-mediatek-gen3.c | 24 ++++++++++++++++++---
++  1 file changed, 21 insertions(+), 3 deletions(-)
++
++--- a/drivers/pci/controller/pcie-mediatek-gen3.c
+++++ b/drivers/pci/controller/pcie-mediatek-gen3.c
++@@ -62,6 +62,12 @@
++ #define PCIE_BRG_RSTB			BIT(2)
++ #define PCIE_PE_RSTB			BIT(3)
++ 
+++/*
+++ * As described in the datasheet of MediaTek PCIe Gen3 controller, wait 10ms
+++ * after setting PCIE_BRG_RSTB, and before accessing PCIe internal registers.
+++ */
+++#define PCIE_BRG_RST_RDY_MS		10
+++
++ #define PCIE_LTSSM_STATUS_REG		0x150
++ #define PCIE_LTSSM_STATE_MASK		GENMASK(28, 24)
++ #define PCIE_LTSSM_STATE(val)		((val & PCIE_LTSSM_STATE_MASK) >> 24)
++@@ -479,6 +485,19 @@ static int mtk_pcie_startup_port(struct
++ 		writel_relaxed(val, pcie->base + PCIE_RST_CTRL_REG);
++ 
++ 		/*
+++		 * Some of MediaTek's chips won't output REFCLK when PCIE_PHY_RSTB is
+++		 * asserted, we have to de-assert MAC & PHY & BRG reset signals first
+++		 * to allow the REFCLK to be stable. While PCIE_BRG_RSTB is asserted,
+++		 * there is a short period during which the PCIe internal register
+++		 * cannot be accessed, so we need to wait 10ms here.
+++		 */
+++		msleep(PCIE_BRG_RST_RDY_MS);
+++
+++		/* De-assert MAC, PHY and BRG reset signals */
+++		val &= ~(PCIE_MAC_RSTB | PCIE_PHY_RSTB | PCIE_BRG_RSTB);
+++		writel_relaxed(val, pcie->base + PCIE_RST_CTRL_REG);
+++
+++		/*
++ 		 * Described in PCIe CEM specification revision 6.0.
++ 		 *
++ 		 * The deassertion of PERST# should be delayed 100ms (TPVPERL)
++@@ -486,9 +505,8 @@ static int mtk_pcie_startup_port(struct
++ 		 */
++ 		msleep(PCIE_T_PVPERL_MS);
++ 
++-		/* De-assert reset signals */
++-		val &= ~(PCIE_MAC_RSTB | PCIE_PHY_RSTB | PCIE_BRG_RSTB |
++-			 PCIE_PE_RSTB);
+++		/* De-assert PERST# signal */
+++		val &= ~PCIE_PE_RSTB;
++ 		writel_relaxed(val, pcie->base + PCIE_RST_CTRL_REG);
++ 	}
++ 
+diff --git a/target/linux/generic/backport-6.18/937-2-v7.2-PCI-mediatek-gen3-Add-100-ms-delay-after-link-up.patch b/target/linux/generic/backport-6.18/937-2-v7.2-PCI-mediatek-gen3-Add-100-ms-delay-after-link-up.patch
+new file mode 100644
+index 00000000000000..76ca10b9be3a6a
+--- /dev/null
++++ b/target/linux/generic/backport-6.18/937-2-v7.2-PCI-mediatek-gen3-Add-100-ms-delay-after-link-up.patch
+@@ -0,0 +1,35 @@
++From d24e3fab6ee23c2d7076b0e5ffe5c7210cc9dae3 Mon Sep 17 00:00:00 2001
++From: Hans Zhang <18255117159@163.com>
++Date: Mon, 18 May 2026 08:42:45 +0800
++Subject: [PATCH] PCI: mediatek-gen3: Add 100 ms delay after link up
++
++The MediaTek Gen3 PCIe host driver lacks the required 100 ms delay after
++link training completes for speeds > 5.0 GT/s, as specified in PCIe r6.0
++sec 6.6.1.
++
++The driver already stores max_link_speed (from the device tree). After
++mtk_pcie_startup_port() successfully brings up the link, call
++pci_host_common_link_train_delay() to comply with the specification.
++
++Signed-off-by: Hans Zhang <18255117159@163.com>
++Signed-off-by: Manivannan Sadhasivam <mani@kernel.org>
++Signed-off-by: Bjorn Helgaas <bhelgaas@google.com>
++Link: https://patch.msgid.link/20260518004246.1384532-7-18255117159@163.com
++[ adapted to 6.18: open-code pci_host_common_link_train_delay(), which 6.18 lacks ]
++---
++  drivers/pci/controller/pcie-mediatek-gen3.c | 4 ++++
++  1 file changed, 4 insertions(+)
++
++--- a/drivers/pci/controller/pcie-mediatek-gen3.c
+++++ b/drivers/pci/controller/pcie-mediatek-gen3.c
++@@ -553,6 +553,10 @@ static int mtk_pcie_startup_port(struct
++ 			return err;
++ 	}
++ 
+++	/* PCIe r6.0, sec 6.6.1: wait after link training for > 5.0 GT/s */
+++	if (pcie->max_link_speed > 2)
+++		msleep(PCIE_RESET_CONFIG_WAIT_MS);
+++
++ 	return 0;
++ }
++ 

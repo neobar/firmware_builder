@@ -116,6 +116,18 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
 - [OpenWrt PR #27529](https://github.com/openwrt/openwrt/pull/27529)：`nand_upgrade_tar()`
   对 MTD/UBI 的失效、擦除和写入失败立即返回错误，不再在写入失败时返回成功并走成功
   升级路径。影响走 NAND/UBI tar 升级的设备。
+- [OpenWrt PR #27862](https://github.com/openwrt/openwrt/pull/27862)：mac80211 在
+  `ieee80211_start_ap()` 中为已存在的 AP_VLAN 重新设置 802.3 encap offload netdev ops，
+  避免先创建 AP_VLAN 时缺少 `.ndo_fill_forward_path`，导致 bridger/MediaTek PPE+WED
+  的有线到无线流卸载失败（`Operation not supported`）。两个 OpenWrt 源码树都应用。
+- [OpenWrt PR #27886](https://github.com/openwrt/openwrt/pull/27886)：为 6.18 内核回移
+  MediaTek Gen3 PCIe 复位时序修复：把 PERST# 的撤销延后到 `PCIE_PHY_RSTB` 等复位释放并
+  等待 10 ms 之后，同时在 >5.0 GT/s link training 完成后增加 100 ms 延迟；避免部分芯片
+  在 REFCLK 尚未稳定时提前释放 endpoint 复位，导致 NVMe 等设备识别失败。
+- [OpenWrt PR #27833](https://github.com/openwrt/openwrt/pull/27833)：mt76 的 mt7996
+  把重映射寄存器访问的 `reg_lock` 从 `spin_lock_bh()` 改为 `spin_lock_irqsave()`，
+  避免硬中断上下文访问时死锁或触发 AP panic。mediatek 7.3 分支已包含该修复，
+  本地补丁只用于 XR1710G 的 6.18 内核。
 - BPI-R4 Pro 8X 的 odhcpd 改用
   [neobar/odhcpd 的 codex/ndp-relay 分支](https://github.com/neobar/odhcpd/tree/codex/ndp-relay)
   （固定提交 `7e600325`）。设备补丁
@@ -163,6 +175,8 @@ XR1710G 应用以下补丁。每周上游更新任务会在确认所选源码已
 - [OpenWrt PR #26812](https://github.com/openwrt/openwrt/pull/26812) 修正 Airoha NPU mailbox 通知顺序，并在 WLAN 初始化命令失败时重试，避免重启后 Wi-Fi 偶发无法启动。
 - [OpenWrt PR #27056](https://github.com/openwrt/openwrt/pull/27056) 处理 NAND 坏块导致的 Gemtek factory DSD/EEPROM 偏移，重建无效的 factory 卷。
 - [OpenWrt PR #26863](https://github.com/openwrt/openwrt/pull/26863) 为 EIP93 增加 `kmod-crypto-cbc` 依赖；EIP93 的小请求回退需要分配通用 `cbc(aes)`，缺该依赖时 AES-CBC 与 authenc IPsec 卸载不可用。
+- [OpenWrt PR #27886](https://github.com/openwrt/openwrt/pull/27886) 为 6.18 内核回移 MediaTek Gen3 PCIe 的 PERST# 与 link-up 时序修复。
+- [OpenWrt PR #27833](https://github.com/openwrt/openwrt/pull/27833) 为 6.18 内核的 mt76 mt7996 修复重映射寄存器锁的上下文使用。
 
 ### 长时间 UDP / 硬件卸载修复
 
