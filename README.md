@@ -137,11 +137,11 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
   上游更新由 [odhcpd fork 的 Sync upstream odhcpd 工作流](https://github.com/neobar/odhcpd/blob/master/.github/workflows/sync-upstream.yml)
   每日检查，合并和测试通过后开 PR，冲突或构建失败时开 issue；
   `ndp-relay/日期` 标签记录每次同步。本仓库的 `Watch custom odhcpd` 工作流每日比较
-  分支头并开 PR 更新固定点，`scripts/odhcpd_pin.py --check` 在单元测试中校验版本、
+  分支头并开 PR 更新固定点；PR 创建或更新后自动以 rebase 方式合并到 `main`
+  （保留 `[bpi-r4-pro-8x]` 提交前缀），随后通过 `workflow_dispatch` 触发
+  bpi-r4-pro-8x 构建。`scripts/odhcpd_pin.py --check` 在单元测试中校验版本、
   归档 URL、哈希、归档目录变换与 README 是否一致。若仓库未允许 GitHub Actions
-  创建 PR，则工作流会记录警告并直接把校验通过的 pin 更新推送到 `main`；
-  要保留 PR 审查，可在仓库的 **Settings → Actions → General** 中启用
-  **Allow GitHub Actions to create and approve pull requests**。
+  创建 PR，则工作流会记录警告并直接把校验通过的 pin 更新推送到 `main`，同样触发构建。
 源码提交固定在 `devices.json`，设备支持和内核补丁不会跟随分支静默漂移。
 Feeds 按源码中的 `feeds.conf.default` 更新，实际 feed 提交记录在 `source-versions.txt`。
 因此源码固定，但不同日期的 feeds 可能不同；本配置不承诺二进制可复现。
