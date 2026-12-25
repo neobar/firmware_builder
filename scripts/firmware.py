@@ -17,7 +17,7 @@ RE_CS_08_POLICY = json.loads((ROOT / 'configs/re-cs-08-packages.json').read_text
 COMMON_PATCH_DIRS = {
     'openwrt/openwrt': ('openwrt',),
     'graysky2/openwrt': ('openwrt', 'openwrt-7.3'),
-    'immortalwrt/immortalwrt': ('immortalwrt', 'immortalwrt-only'),
+    'immortalwrt/immortalwrt': ('immortalwrt',),
     'VIKINGYFY/immortalwrt': ('immortalwrt',),
 }
 

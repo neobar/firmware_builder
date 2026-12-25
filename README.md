@@ -75,7 +75,7 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
 `patches/kernel/` 中的补丁按设备的 `testing_kernel` 标志复制到
 `target/linux/generic/pending-6.18` 或 `target/linux/generic/pending-7.3`。
 
-- 两个 ImmortalWrt 仓库的 libffi 3.8.0 开发文件安装规则与同版本 OpenWrt 一致，不再从
+- 两个 ImmortalWrt 仓库的 libffi 3.8.3 开发文件安装规则与同版本 OpenWrt 一致，不再从
   旧 target 子目录复制内部头文件 `fficonfig.h`；保留正常安装的 `ffi.h`、`ffitarget.h`
   和库文件。该补丁必须对两个 fork 都应用，缺少时依赖 libffi 的组件在编译阶段找不到
   私有头文件而失败。
@@ -130,10 +130,6 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
   创建 PR，则工作流会记录警告并直接把校验通过的 pin 更新推送到 `main`；
   要保留 PR 审查，可在仓库的 **Settings → Actions → General** 中启用
   **Allow GitHub Actions to create and approve pull requests**。
-- ImmortalWrt 的 `uboot-rockchip`：合并 OpenWrt 后 `Build/InstallDev` 改用
-  `UBOOT_IMAGE` 分支，但 `U-Boot/Default` 缺 `UBOOT_IMAGE:=u-boot-rockchip.bin`，
-  导致 TPL 板把 `u-boot.bin` 装进 staging，镜像构建报
-  `photonicat-rk3568-u-boot-rockchip.bin` 不存在。补上该默认值（与 OpenWrt 一致）。
 源码提交固定在 `devices.json`，设备支持和内核补丁不会跟随分支静默漂移。
 Feeds 按源码中的 `feeds.conf.default` 更新，实际 feed 提交记录在 `source-versions.txt`。
 因此源码固定，但不同日期的 feeds 可能不同；本配置不承诺二进制可复现。
