@@ -171,7 +171,6 @@ XR1710G 应用以下补丁。每周上游更新任务会在确认所选源码已
 
 - [OpenWrt PR #26929](https://github.com/openwrt/openwrt/pull/26929) 按名称查找 NCT7802，避免向错误的 `hwmon` 设备写入风扇曲线。
 - [OpenWrt PR #26673](https://github.com/openwrt/openwrt/pull/26673) 为 AN7581 启用内核 AES 和 GHASH 的 NEON 加速，并内置 EIP93 加密驱动。
-- [OpenWrt PR #27037](https://github.com/openwrt/openwrt/pull/27037) 禁用 NCT7802 未接线的 RTD2 温度输入，避免 `temp2` 误报约 127°C。
 - [OpenWrt PR #26812](https://github.com/openwrt/openwrt/pull/26812) 修正 Airoha NPU mailbox 通知顺序，并在 WLAN 初始化命令失败时重试，避免重启后 Wi-Fi 偶发无法启动。
 - [OpenWrt PR #27056](https://github.com/openwrt/openwrt/pull/27056) 处理 NAND 坏块导致的 Gemtek factory DSD/EEPROM 偏移，重建无效的 factory 卷。
 - [OpenWrt PR #26863](https://github.com/openwrt/openwrt/pull/26863) 为 EIP93 增加 `kmod-crypto-cbc` 依赖；EIP93 的小请求回退需要分配通用 `cbc(aes)`，缺该依赖时 AES-CBC 与 authenc IPsec 卸载不可用。
