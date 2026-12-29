@@ -128,6 +128,12 @@ BPF 工具链，因此它还要从源码编译 LLVM（`tools/llvm-bpf`，实测�
   把重映射寄存器访问的 `reg_lock` 从 `spin_lock_bh()` 改为 `spin_lock_irqsave()`，
   避免硬中断上下文访问时死锁或触发 AP panic。mediatek 7.3 分支已包含该修复，
   本地补丁只用于 XR1710G 的 6.18 内核。
+- [OpenWrt PR #28055](https://github.com/openwrt/openwrt/pull/28055)：DSA 交换机设置
+  `untag_vlan_aware_bridge_pvid` 的未打标 PVID 端口上，flowtable 的 ingress_vlans 与
+  实际已由 DSA 软件去标签的 skb 不一致，导致非默认 PVID VLAN 下的软件/硬件流卸载
+  ingress lookup miss 和错误重新打标签（影响 MT7530/MT7531/MT7988/EN7581/AN7583）。
+  6.18 使用 pending `716`，7.3 侧由
+  `patches/openwrt-7.3/0017-openwrt-pr-28055.patch` 添加适配后的 pending-7.3 补丁。
 - BPI-R4 Pro 8X 的 odhcpd 改用
   [neobar/odhcpd 的 codex/ndp-relay 分支](https://github.com/neobar/odhcpd/tree/codex/ndp-relay)
   （固定提交 `7638e318`）。设备补丁
@@ -176,6 +182,7 @@ XR1710G 应用以下补丁。每周上游更新任务会在确认所选源码已
 - [OpenWrt PR #26863](https://github.com/openwrt/openwrt/pull/26863) 为 EIP93 增加 `kmod-crypto-cbc` 依赖；EIP93 的小请求回退需要分配通用 `cbc(aes)`，缺该依赖时 AES-CBC 与 authenc IPsec 卸载不可用。
 - [OpenWrt PR #27886](https://github.com/openwrt/openwrt/pull/27886) 为 6.18 内核回移 MediaTek Gen3 PCIe 的 PERST# 与 link-up 时序修复。
 - [OpenWrt PR #27833](https://github.com/openwrt/openwrt/pull/27833) 为 6.18 内核的 mt76 mt7996 修复重映射寄存器锁的上下文使用。
+- [OpenWrt PR #28085](https://github.com/openwrt/openwrt/pull/28085) 移除 AN7581 PHY 中断回移补丁，避免 AN7581 内部 GPHY 端口（含 Gemtek XR1710G）在中断模式下拔插后出现 carrier 状态卡住或 `NO-CARRIER`。
 
 ### 长时间 UDP / 硬件卸载修复
 
