@@ -178,6 +178,7 @@ XR1710G 应用以下补丁。每周上游更新任务会在确认所选源码已
 - [OpenWrt PR #26863](https://github.com/openwrt/openwrt/pull/26863) 为 EIP93 增加 `kmod-crypto-cbc` 依赖；EIP93 的小请求回退需要分配通用 `cbc(aes)`，缺该依赖时 AES-CBC 与 authenc IPsec 卸载不可用。
 - [OpenWrt PR #27833](https://github.com/openwrt/openwrt/pull/27833) 为 6.18 内核的 mt76 mt7996 修复重映射寄存器锁的上下文使用。
 - [OpenWrt PR #28085](https://github.com/openwrt/openwrt/pull/28085) 移除 AN7581 PHY 中断回移补丁，避免 AN7581 内部 GPHY 端口（含 Gemtek XR1710G）在中断模式下拔插后出现 carrier 状态卡住或 `NO-CARRIER`。
+- [OpenWrt PR #28179](https://github.com/openwrt/openwrt/pull/28179) 回移 Airoha PPE offload 与 NPU 生命周期修复：流删除时更新 PPE 统计、offload 设置失败时释放 PPE、WLAN RX IRQ 只确认请求的队列、解绑时移除 NPU/PPE provider 链接并释放 PPE 统计映射，同时使用 coherent mailbox DMA。
 
 ### 长时间 UDP / 硬件卸载修复
 

@@ -1,0 +1,309 @@
+From: OpenWrt PR #28179
+Subject: [PATCH] airoha: backport PPE offload and NPU lifecycle fixes
+Source: https://github.com/openwrt/openwrt/pull/28179
+
+diff --git a/target/linux/airoha/patches-6.18/195-v7.5-net-airoha-update-stats-on-flow-deletion.patch b/target/linux/airoha/patches-6.18/195-v7.5-net-airoha-update-stats-on-flow-deletion.patch
+new file mode 100644
+index 00000000000000..2764df15d25474
+--- /dev/null
++++ b/target/linux/airoha/patches-6.18/195-v7.5-net-airoha-update-stats-on-flow-deletion.patch
+@@ -0,0 +1,75 @@
++From 0602fe6ca35cb8c7c86e677a6df2ea88f1065ce3 Mon Sep 17 00:00:00 2001
++From: Lorenzo Bianconi <lorenzo.bianconi@oss.qualcomm.com>
++Date: Thu, 29 Oct 2026 14:18:04 +0100
++Subject: [PATCH 06/10] net: airoha: update stats on flow deletion
++
++Update this driver to use the new approach to fetch stats on flow
++deletion, introduced by ("netfilter: flowtable: retrieve stats on flow
++deletion").
++
++Signed-off-by: Lorenzo Bianconi <lorenzo.bianconi@oss.qualcomm.com>
++Signed-off-by: Pablo Neira Ayuso <pablo@netfilter.org>
++---
++ drivers/net/ethernet/airoha/airoha_ppe.c | 31 +++++++++++++++---------
++ 1 file changed, 19 insertions(+), 12 deletions(-)
++
++--- a/drivers/net/ethernet/airoha/airoha_ppe.c
+++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
++@@ -1282,6 +1282,23 @@ free_entry:
++ 	return err;
++ }
++ 
+++static void airoha_ppe_flow_update_stats(struct airoha_eth *eth,
+++					 struct flow_cls_offload *f,
+++					 struct airoha_flow_table_entry *e)
+++{
+++	u32 idle = airoha_ppe_entry_idle_time(eth->ppe, e);
+++
+++	f->stats.lastused = jiffies - idle * HZ;
+++	if (e->hash != 0xffff) {
+++		struct airoha_foe_stats64 stats = {};
+++
+++		airoha_ppe_foe_entry_get_stats(eth->ppe, e->hash, &stats);
+++		f->stats.pkts += (stats.packets - e->stats.packets);
+++		f->stats.bytes += (stats.bytes - e->stats.bytes);
+++		e->stats = stats;
+++	}
+++}
+++
++ static int airoha_ppe_flow_offload_destroy(struct airoha_eth *eth,
++ 					   struct flow_cls_offload *f)
++ {
++@@ -1292,6 +1309,7 @@ static int airoha_ppe_flow_offload_destr
++ 	if (!e)
++ 		return -ENOENT;
++ 
+++	airoha_ppe_flow_update_stats(eth, f, e);
++ 	airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
++ 	rhashtable_remove_fast(&eth->flow_table, &e->node,
++ 			       airoha_flow_table_params);
++@@ -1339,24 +1357,13 @@ static int airoha_ppe_flow_offload_stats
++ 					 struct flow_cls_offload *f)
++ {
++ 	struct airoha_flow_table_entry *e;
++-	u32 idle;
++ 
++ 	e = rhashtable_lookup(&eth->flow_table, &f->cookie,
++ 			      airoha_flow_table_params);
++ 	if (!e)
++ 		return -ENOENT;
++ 
++-	idle = airoha_ppe_entry_idle_time(eth->ppe, e);
++-	f->stats.lastused = jiffies - idle * HZ;
++-
++-	if (e->hash != 0xffff) {
++-		struct airoha_foe_stats64 stats = {};
++-
++-		airoha_ppe_foe_entry_get_stats(eth->ppe, e->hash, &stats);
++-		f->stats.pkts += (stats.packets - e->stats.packets);
++-		f->stats.bytes += (stats.bytes - e->stats.bytes);
++-		e->stats = stats;
++-	}
+++	airoha_ppe_flow_update_stats(eth, f, e);
++ 
++ 	return 0;
++ }
+diff --git a/target/linux/airoha/patches-6.18/196-v7.5-net-airoha-deinit-PPE-on-offload-setup-failures.patch b/target/linux/airoha/patches-6.18/196-v7.5-net-airoha-deinit-PPE-on-offload-setup-failures.patch
+new file mode 100644
+index 00000000000000..c4afed610711e6
+--- /dev/null
++++ b/target/linux/airoha/patches-6.18/196-v7.5-net-airoha-deinit-PPE-on-offload-setup-failures.patch
+@@ -0,0 +1,55 @@
++From 89f37b2eb0907f2db78743753e0c78bb641775cb Mon Sep 17 00:00:00 2001
++From: Zhiqi Zhang <zhiqizhangg@gmail.com>
++Date: Mon, 30 Nov 2026 15:44:19 +0800
++Subject: [PATCH 07/10] net: airoha: deinit PPE on offload setup failures
++
++airoha_ppe_offload_setup() calls the NPU PPE init callback before
++waiting for the firmware-side configuration and before initializing flow
++stats.
++
++When either later step fails, the error path only drops the NPU
++reference. That leaves the PPE side initialized even though setup did
++not complete, while the normal teardown path calls ppe_deinit().
++
++Run the PPE deinit callback before dropping the NPU reference on those
++failures, matching the successful setup teardown sequence.
++
++Fixes: 105ce7ad57e4 ("net: airoha: npu: Add a NPU callback to initialize flow stats")
++Fixes: f3206328bb52 ("net: airoha: Wait for NPU PPE configuration to complete in airoha_ppe_offload_setup()")
++Cc: stable+noautosel@kernel.org # untested, unlikely driver error path
++Signed-off-by: Zhiqi Zhang <zhiqizhangg@gmail.com>
++Reviewed-by: Lorenzo Bianconi <lorenzo@kernel.org>
++Link: https://patch.msgid.link/20261130074419.98169-1-zhiqizhangg@gmail.com
++Signed-off-by: Willem de Bruijn <willemb@google.com>
++---
++ drivers/net/ethernet/airoha/airoha_ppe.c | 6 ++++--
++ 1 file changed, 4 insertions(+), 2 deletions(-)
++
++--- a/drivers/net/ethernet/airoha/airoha_ppe.c
+++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
++@@ -1454,14 +1454,14 @@ static int airoha_ppe_offload_setup(stru
++ 	/* Wait for NPU PPE configuration to complete */
++ 	err = airoha_ppe_wait_for_npu_init(eth);
++ 	if (err)
++-		goto error_npu_put;
+++		goto error_ppe_deinit;
++ 
++ 	ppe_num_stats_entries = airoha_ppe_get_total_num_stats_entries(ppe);
++ 	if (ppe_num_stats_entries > 0) {
++ 		err = npu->ops.ppe_init_stats(npu, ppe->foe_stats_dma,
++ 					      ppe_num_stats_entries);
++ 		if (err)
++-			goto error_npu_put;
+++			goto error_ppe_deinit;
++ 	}
++ 
++ 	airoha_ppe_hw_init(ppe);
++@@ -1472,6 +1472,8 @@ static int airoha_ppe_offload_setup(stru
++ 
++ 	return 0;
++ 
+++error_ppe_deinit:
+++	npu->ops.ppe_deinit(npu);
++ error_npu_put:
++ 	airoha_npu_put(npu);
++ 
+diff --git a/target/linux/airoha/patches-6.18/197-01-v7.5-net-airoha-npu-acknowledge-only-the-requested-WLAN-R.patch b/target/linux/airoha/patches-6.18/197-01-v7.5-net-airoha-npu-acknowledge-only-the-requested-WLAN-R.patch
+new file mode 100644
+index 00000000000000..5dc3c47098400b
+--- /dev/null
++++ b/target/linux/airoha/patches-6.18/197-01-v7.5-net-airoha-npu-acknowledge-only-the-requested-WLAN-R.patch
+@@ -0,0 +1,35 @@
++From 7dd7820c60718d3beebe94dca67a6883cb9d7229 Mon Sep 17 00:00:00 2001
++From: Yanghan Ye <yyh94306@gmail.com>
++Date: Thu, 10 Dec 2026 17:48:50 -0800
++Subject: [PATCH 08/10] net: airoha: npu: acknowledge only the requested WLAN
++ RX IRQ
++
++REG_IRQ_STATUS holds pending status bits for both WLAN RX rings, and
++the mt76 IRQ handler writes the value returned by
++airoha_npu_wlan_irq_status_get() directly back to this write-one-to-clear
++register. Returning the unmasked register allows one RX ring handler to
++clear the other ring's pending interrupt bit.
++
++Mask the returned status with NPU_IRQ_RX_MASK(q) so each handler only
++acknowledges its own ring.
++
++Fixes: 03b7ca3ee5e1 ("net: airoha: npu: Add wlan irq management callbacks")
++Signed-off-by: Yanghan Ye <yyh94306@gmail.com>
++Reviewed-by: Lorenzo Bianconi <lorenzo@kernel.org>
++Link: https://patch.msgid.link/20261211014852.2956651-2-yyh94306@gmail.com
++Signed-off-by: Jakub Kicinski <kuba@kernel.org>
++---
++ drivers/net/ethernet/airoha/airoha_npu.c | 2 +-
++ 1 file changed, 1 insertion(+), 1 deletion(-)
++
++--- a/drivers/net/ethernet/airoha/airoha_npu.c
+++++ b/drivers/net/ethernet/airoha/airoha_npu.c
++@@ -586,7 +586,7 @@ static u32 airoha_npu_wlan_irq_status_ge
++ 	u32 val;
++ 
++ 	regmap_read(npu->regmap, REG_IRQ_STATUS, &val);
++-	return val;
+++	return val & NPU_IRQ_RX_MASK(q);
++ }
++ 
++ static void airoha_npu_wlan_irq_enable(struct airoha_npu *npu, int q)
+diff --git a/target/linux/airoha/patches-6.18/197-02-v7.5-net-airoha-autoremove-offload-provider-device-links-.patch b/target/linux/airoha/patches-6.18/197-02-v7.5-net-airoha-autoremove-offload-provider-device-links-.patch
+new file mode 100644
+index 00000000000000..81e0b5bb4c75d0
+--- /dev/null
++++ b/target/linux/airoha/patches-6.18/197-02-v7.5-net-airoha-autoremove-offload-provider-device-links-.patch
+@@ -0,0 +1,49 @@
++From f3c90fdda1eae4766265e6d86b559c107285cfc6 Mon Sep 17 00:00:00 2001
++From: Yanghan Ye <yyh94306@gmail.com>
++Date: Thu, 10 Dec 2026 17:48:51 -0800
++Subject: [PATCH 09/10] net: airoha: autoremove offload provider device links
++ on consumer unbind
++
++airoha_npu_get() and airoha_ppe_get_dev() create managed device links
++between an Ethernet or Wi-Fi offload consumer and the NPU/PPE provider
++(for example during mt76 PCI probe or lazily from Ethernet
++airoha_ppe_setup_tc_block_cb()). Using DL_FLAG_AUTOREMOVE_SUPPLIER
++keeps the managed consumer dependency alive after consumer probe
++failure or unbind until the supplier itself unbinds.
++
++Use DL_FLAG_AUTOREMOVE_CONSUMER so the driver core tears down each link
++automatically whenever the consumer unbinds or fails to probe.
++
++Fixes: 23290c7bc190 ("net: airoha: Introduce Airoha NPU support")
++Fixes: f45fc18b6de0 ("net: airoha: Add airoha_ppe_dev struct definition")
++Signed-off-by: Yanghan Ye <yyh94306@gmail.com>
++Reviewed-by: Lorenzo Bianconi <lorenzo@kernel.org>
++Link: https://patch.msgid.link/20261211014852.2956651-3-yyh94306@gmail.com
++Signed-off-by: Jakub Kicinski <kuba@kernel.org>
++---
++ drivers/net/ethernet/airoha/airoha_npu.c | 2 +-
++ drivers/net/ethernet/airoha/airoha_ppe.c | 2 +-
++ 2 files changed, 2 insertions(+), 2 deletions(-)
++
++--- a/drivers/net/ethernet/airoha/airoha_npu.c
+++++ b/drivers/net/ethernet/airoha/airoha_npu.c
++@@ -630,7 +630,7 @@ struct airoha_npu *airoha_npu_get(struct
++ 		goto error_module_put;
++ 	}
++ 
++-	if (!device_link_add(dev, &pdev->dev, DL_FLAG_AUTOREMOVE_SUPPLIER)) {
+++	if (!device_link_add(dev, &pdev->dev, DL_FLAG_AUTOREMOVE_CONSUMER)) {
++ 		dev_err(&pdev->dev,
++ 			"failed to create device link to consumer %s\n",
++ 			dev_name(dev));
++--- a/drivers/net/ethernet/airoha/airoha_ppe.c
+++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
++@@ -1571,7 +1571,7 @@ struct airoha_ppe_dev *airoha_ppe_get_de
++ 	if (!eth)
++ 		goto error_module_put;
++ 
++-	if (!device_link_add(dev, &pdev->dev, DL_FLAG_AUTOREMOVE_SUPPLIER)) {
+++	if (!device_link_add(dev, &pdev->dev, DL_FLAG_AUTOREMOVE_CONSUMER)) {
++ 		dev_err(&pdev->dev,
++ 			"failed to create device link to consumer %s\n",
++ 			dev_name(dev));
+diff --git a/target/linux/airoha/patches-6.18/197-03-v7.5-net-airoha-npu-release-PPE-statistics-mapping-on-dei.patch b/target/linux/airoha/patches-6.18/197-03-v7.5-net-airoha-npu-release-PPE-statistics-mapping-on-dei.patch
+new file mode 100644
+index 00000000000000..4111189f1ab5b3
+--- /dev/null
++++ b/target/linux/airoha/patches-6.18/197-03-v7.5-net-airoha-npu-release-PPE-statistics-mapping-on-dei.patch
+@@ -0,0 +1,39 @@
++From 2a4f53590464357b76e3d45847e41cda2f6bb87b Mon Sep 17 00:00:00 2001
++From: Yanghan Ye <yyh94306@gmail.com>
++Date: Thu, 10 Dec 2026 17:48:52 -0800
++Subject: [PATCH 10/10] net: airoha: npu: release PPE statistics mapping on
++ deinit
++
++airoha_npu_ppe_stats_setup() maps the NPU PPE flow-statistics region
++with devm_ioremap() on npu->dev and stores the pointer in npu->stats,
++but airoha_npu_ppe_deinit() never unmaps it. Because the mapping is
++tied to npu->dev, tearing down and reprobing Ethernet while the NPU
++supplier stays bound leaves the old mapping behind.
++
++In airoha_ppe_deinit(), callers already clear eth->npu and wait for RCU
++readers before invoking airoha_npu_ppe_deinit(). Release npu->stats
++with devm_iounmap() and clear the pointer at the start of
++airoha_npu_ppe_deinit() before mailbox allocation can fail.
++
++Fixes: b81e0f2b58be ("net: airoha: Add FLOW_CLS_STATS callback support")
++Signed-off-by: Yanghan Ye <yyh94306@gmail.com>
++Link: https://patch.msgid.link/20261211014852.2956651-4-yyh94306@gmail.com
++Signed-off-by: Jakub Kicinski <kuba@kernel.org>
++---
++ drivers/net/ethernet/airoha/airoha_npu.c | 5 +++++
++ 1 file changed, 5 insertions(+)
++
++--- a/drivers/net/ethernet/airoha/airoha_npu.c
+++++ b/drivers/net/ethernet/airoha/airoha_npu.c
++@@ -357,6 +357,11 @@ static int airoha_npu_ppe_deinit(struct
++ 	struct ppe_mbox_data *ppe_data;
++ 	int err;
++ 
+++	if (npu->stats) {
+++		devm_iounmap(npu->dev, npu->stats);
+++		npu->stats = NULL;
+++	}
+++
++ 	ppe_data = kzalloc(sizeof(*ppe_data), GFP_KERNEL);
++ 	if (!ppe_data)
++ 		return -ENOMEM;
+diff --git a/target/linux/airoha/patches-6.18/924-net-airoha-npu-use-coherent-mailbox-dma.patch b/target/linux/airoha/patches-6.18/924-net-airoha-npu-use-coherent-mailbox-dma.patch
+index bfe584b0f42c4f..32938327f4172d 100644
+--- a/target/linux/airoha/patches-6.18/924-net-airoha-npu-use-coherent-mailbox-dma.patch
++++ b/target/linux/airoha/patches-6.18/924-net-airoha-npu-use-coherent-mailbox-dma.patch
+@@ -119,7 +119,7 @@ Signed-off-by: Daniel Pawlik <pawlik.dan@gmail.com>
+  static int airoha_npu_load_firmware(struct device *dev, void __iomem *addr,
+  				    const char *fw_name, int fw_max_size)
+  {
+-@@ -500,9 +525,8 @@ static int airoha_npu_wlan_msg_get(struc
++@@ -505,9 +530,8 @@ static int airoha_npu_wlan_msg_get(struc
+  	wlan_data->func_type = NPU_OP_GET;
+  	wlan_data->func_id = func_id;
+  
+@@ -131,7 +131,7 @@ Signed-off-by: Daniel Pawlik <pawlik.dan@gmail.com>
+  	kfree(wlan_data);
+  
+  	return err;
+-@@ -776,6 +800,15 @@ static int airoha_npu_probe(struct platf
++@@ -781,6 +805,15 @@ static int airoha_npu_probe(struct platf
+  	if (err)
+  		return err;
+  
