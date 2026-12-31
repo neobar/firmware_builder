@@ -1,7 +1,7 @@
 {
   "bpi-r4-pro-8x": {
     "repository": "graysky2/openwrt",
-    "revision": "196b7d548206c85ecd8dc2be149ab3f4ec448613",
+    "revision": "6028ff1d1d627866ba35bb0a787066c8289b1c2f",
     "target": "mediatek",
     "subtarget": "filogic",
     "profile": "bananapi_bpi-r4-pro-8x",
@@ -10,7 +10,7 @@
   },
   "zbt-z8803be": {
     "repository": "graysky2/openwrt",
-    "revision": "196b7d548206c85ecd8dc2be149ab3f4ec448613",
+    "revision": "6028ff1d1d627866ba35bb0a787066c8289b1c2f",
     "target": "mediatek",
     "subtarget": "filogic",
     "profile": "zbtlink_zbt-z8803be",
@@ -26,7 +26,7 @@
   },
   "gemtek-xr1710g": {
     "repository": "openwrt/openwrt",
-    "revision": "365a1c4be6f703bce68741b7ad0b590f98764a9f",
+    "revision": "1af454c3f5abb6c668603ffdb92107549653aab8",
     "target": "airoha",
     "subtarget": "an7581",
     "profile": "gemtek_xr1710g-ubi",
@@ -40,7 +40,7 @@
   },
   "cudy-tr3000": {
     "repository": "graysky2/openwrt",
-    "revision": "196b7d548206c85ecd8dc2be149ab3f4ec448613",
+    "revision": "6028ff1d1d627866ba35bb0a787066c8289b1c2f",
     "target": "mediatek",
     "subtarget": "filogic",
     "profile": "cudy_tr3000-v1-ubootmod",

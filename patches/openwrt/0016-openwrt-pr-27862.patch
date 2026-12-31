@@ -2,8 +2,8 @@ From: OpenWrt PR #27862
 Subject: [PATCH] mac80211: fix encap offload on AP_VLANs opened before AP
 Source: https://github.com/openwrt/openwrt/pull/27862
 
-Rebased per-PR release bump to 26 -> 27 after PR #27404 already bumped
-PKG_RELEASE to 26 in patches/openwrt/0011.
+Rebased per-PR release bump to 27 -> 28 after upstream bumped PKG_RELEASE
+to 26 and PR #27404 bumps it to 27 in patches/openwrt/0011.
 
 diff --git a/package/kernel/mac80211/Makefile b/package/kernel/mac80211/Makefile
 index d5342c5ed54adf..20e4939a7020ba 100644
@@ -13,8 +13,8 @@ index d5342c5ed54adf..20e4939a7020ba 100644
  
  PKG_SOURCE_VERSION:=7.2
  PKG_VERSION:=$(subst -,_,$(PKG_SOURCE_VERSION))
--PKG_RELEASE:=26
-+PKG_RELEASE:=27
+-PKG_RELEASE:=27
++PKG_RELEASE:=28
  PKG_LICENSE:=GPL-2.0-only
  PKG_LICENSE_FILES:=COPYING
  
