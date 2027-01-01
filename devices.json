@@ -26,7 +26,7 @@
   },
   "gemtek-xr1710g": {
     "repository": "openwrt/openwrt",
-    "revision": "1af454c3f5abb6c668603ffdb92107549653aab8",
+    "revision": "b341514a3ff0e8bcdbd78897711f83d1724a4b16",
     "target": "airoha",
     "subtarget": "an7581",
     "profile": "gemtek_xr1710g-ubi",
